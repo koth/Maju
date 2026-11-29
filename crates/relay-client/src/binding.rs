@@ -43,7 +43,8 @@ impl BoundDevice {
         if !path.exists() {
             return Ok(None);
         }
-        let json = std::fs::read_to_string(path).with_context(|| format!("read binding {:?}", path))?;
+        let json =
+            std::fs::read_to_string(path).with_context(|| format!("read binding {:?}", path))?;
         let bound = serde_json::from_str(&json).context("parse binding")?;
         Ok(Some(bound))
     }

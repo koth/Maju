@@ -1,3 +1,7 @@
+pub mod lifecycle;
+pub mod ssh;
+pub mod stdio;
+
 use super::workspace_paths::normalize_path;
 use agent_client_protocol::schema::CreateTerminalRequest;
 #[cfg(windows)]
@@ -60,20 +64,24 @@ pub(super) fn process_cwd(workspace_root: &str, requested_cwd: Option<&Path>) ->
     normalize_path(cwd)
 }
 
-pub(super) fn apply_process_cwd_and_pwd(command: &mut Command, cwd: &Path) {
+/// Set both the OS working directory and the shell-compatible `PWD` value.
+pub fn apply_process_cwd_and_pwd(command: &mut Command, cwd: &Path) {
     command.current_dir(cwd);
     command.env("PWD", cwd.as_os_str());
 }
 
+/// Prevent a managed process from opening a console window on Windows.
 #[cfg(windows)]
-pub(super) fn hide_console_window(command: &mut Command) {
+pub fn hide_console_window(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
+/// No-op on platforms without Windows console creation flags.
 #[cfg(not(windows))]
-pub(super) fn hide_console_window(_command: &mut Command) {}
+pub fn hide_console_window(_command: &mut Command) {}
 
-pub(super) fn agent_spawn_command(command_path: &Path, args: &[String]) -> Command {
+/// Construct a platform-aware command, including batch/script wrappers.
+pub fn spawn_command(command_path: &Path, args: &[String]) -> Command {
     #[cfg(windows)]
     {
         let mut command = if is_windows_batch_script(command_path) {
@@ -107,6 +115,66 @@ pub(super) fn agent_spawn_command(command_path: &Path, args: &[String]) -> Comma
             command
         }
     }
+}
+
+// Internal compatibility alias for ACP terminal/SSH call sites. New backends
+// should use the neutral `spawn_command` name above.
+pub(super) use spawn_command as agent_spawn_command;
+
+/// Construct a managed child command with parent-death protection.
+///
+/// Windows descendants are owned by [`lifecycle::ChildGuard`]'s Job Object.
+/// On other platforms a small shell watchdog terminates the process group when
+/// the current parent process exits.
+pub fn managed_spawn_command(command_path: &Path, args: &[String]) -> Command {
+    #[cfg(windows)]
+    {
+        spawn_command(command_path, args)
+    }
+
+    #[cfg(not(windows))]
+    {
+        parent_watchdog_spawn_command(command_path, args, std::process::id())
+    }
+}
+
+/// Construct the Unix watchdog wrapper for a specific parent process id.
+#[cfg(not(windows))]
+pub fn parent_watchdog_spawn_command(
+    command_path: &Path,
+    args: &[String],
+    parent_pid: u32,
+) -> Command {
+    const SCRIPT: &str = r#"
+parent_pid="$1"
+shift
+agent_pgrp="$$"
+(
+  trap '' TERM
+  while kill -0 "$parent_pid" 2>/dev/null; do
+    sleep 1
+  done
+  kill -TERM "-$agent_pgrp" 2>/dev/null || true
+  sleep 1
+  kill -KILL "-$agent_pgrp" 2>/dev/null || true
+) &
+watchdog_pid="$!"
+"$@"
+status="$?"
+kill -KILL "$watchdog_pid" 2>/dev/null || true
+wait "$watchdog_pid" 2>/dev/null || true
+exit "$status"
+"#;
+
+    let mut command = Command::new("/bin/sh");
+    command
+        .arg("-c")
+        .arg(SCRIPT)
+        .arg("kodex-agent-watchdog")
+        .arg(parent_pid.to_string())
+        .arg(command_path)
+        .args(args);
+    command
 }
 
 #[cfg(windows)]

@@ -3627,3 +3627,19 @@ fn normalize_max_tokens_is_noop_without_max_completion_tokens() {
     assert_eq!(out["max_tokens"], json!(512));
     assert!(out.get("max_completion_tokens").is_none());
 }
+
+#[test]
+fn missing_upstream_usage_normalizes_to_a_valid_zero_completion_shape() {
+    for usage in [
+        normalized_chat_usage(None),
+        normalized_chat_usage(Some(&json!({"prompt_tokens": 0, "completion_tokens": 0}))),
+        normalized_anthropic_usage(None),
+        normalized_anthropic_usage(Some(&json!({"input_tokens": 0, "output_tokens": 0}))),
+    ] {
+        assert_eq!(usage["input_tokens"], json!(0));
+        assert_eq!(usage["output_tokens"], json!(0));
+        assert_eq!(usage["total_tokens"], json!(0));
+        assert!(usage.get("input_tokens_details").is_some());
+        assert!(usage.get("output_tokens_details").is_some());
+    }
+}

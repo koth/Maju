@@ -299,6 +299,15 @@ impl Application {
             (value_id.to_string(), selected_provider.clone())
         };
 
+        // A model switch can target a provider whose Codex table is not in
+        // config.toml yet (custom BYOK providers are written lazily). Prepare
+        // the table before app-server reconnects, otherwise thread/resume
+        // fails with "Model provider `<id>` not found".
+        if is_model_control && self.is_codex_acp_session() {
+            let _ =
+                crate::settings::prepare_codex_config_for_model(&self.app_paths, &request_value_id);
+        }
+
         let events = match control.source.clone() {
             SessionConfigSource::ConfigOption => self
                 .session
@@ -318,15 +327,26 @@ impl Application {
                 .map_err(|error| error.to_string())?,
             SessionConfigSource::LocalMode => {
                 let is_codex_agent = self.is_codex_acp_session();
-                self.session
-                    .set_permission_mode(value_id)
-                    .map_err(|error| error.to_string())?;
+                // `set_permission_mode` only updates the local broker. The
+                // Codex app-server needs its own mode update or it keeps the
+                // launch-time Build approval policy even after the UI says
+                // Full access.
+                let mut events = if is_codex_agent {
+                    self.session
+                        .set_mode(value_id)
+                        .map_err(|error| error.to_string())?
+                } else {
+                    self.session
+                        .set_permission_mode(value_id)
+                        .map_err(|error| error.to_string())?;
+                    Vec::new()
+                };
                 sync_codex_agent_mode_for_policy_mode(
                     &mut self.session,
                     is_codex_agent,
                     Some(value_id),
                 )?;
-                vec![ClientEvent::SessionConfigValueChanged {
+                events.push(ClientEvent::SessionConfigValueChanged {
                     control_id: control.id.clone(),
                     value_id: value_id.to_string(),
                     value_label: control
@@ -334,7 +354,8 @@ impl Application {
                         .iter()
                         .find(|choice| choice.id == value_id)
                         .map(|choice| choice.label.clone()),
-                }]
+                });
+                events
             }
         };
 
@@ -451,6 +472,17 @@ impl Application {
             .map_err(|error| error.to_string())?;
 
         if !delivered_to_acp_request {
+            // The CodeBuddy interruption extension is the only ACP fallback
+            // that answers a permission outside the broker. Other backends
+            // (including direct Codex) must not be marked resolved locally
+            // when there is no pending request.
+            if !self
+                .agent_command
+                .to_ascii_lowercase()
+                .contains("codebuddy")
+            {
+                return Err("permission request is no longer pending".to_string());
+            }
             let decision = codebuddy_interruption_decision(option_id.as_deref());
             self.session
                 .resolve_codebuddy_interruption(request_id, &decision)
@@ -1013,13 +1045,11 @@ pub(super) fn provider_qualified_model_value(value: &str, provider: Option<&str>
     let Some(provider) = provider.and_then(real_provider) else {
         return value.to_string();
     };
-    if provider_from_model_value(value).is_none() {
-        if byok_source_provider_id(provider).is_some() {
-            return format!("kodex-provider/byok/{provider}/{value}");
-        }
-        return format!("kodex-provider/{provider}/{value}");
-    }
-    value.to_string()
+    acp_core::model_codec::encode_model_value(
+        value,
+        provider,
+        byok_source_provider_id(provider).is_some(),
+    )
 }
 
 pub(super) fn qualify_current_model_control_provider(
@@ -1121,47 +1151,22 @@ fn inferred_provider_for_model_name(model: &str) -> Option<&'static str> {
 }
 
 pub(super) fn provider_from_model_value(value: &str) -> Option<&str> {
-    let trimmed = value.trim();
-    if let Some(rest) = trimmed.strip_prefix("kodex-provider/") {
-        let (provider, model) = rest.split_once('/')?;
-        if provider == "byok" {
-            if let Some((source_provider, _)) = model.split_once('/') {
-                if byok_source_provider_id(source_provider).is_some() {
-                    return Some(source_provider);
-                }
-            }
-            // `kodex-provider/byok/<model>` without a source-provider segment
-            // is malformed and unrecoverable: the generic "byok" id is not a
-            // per-model source provider. Returning None (rather than "byok")
-            // keeps the preserve-existing / skip-guess restore logic engaged so
-            // a session is not snapped to another session's provider.
-            return None;
+    match acp_core::model_codec::decode_model_value(value)? {
+        acp_core::model_codec::ModelValueParts::Standard { provider, .. } => Some(provider),
+        acp_core::model_codec::ModelValueParts::Byok {
+            source_provider, ..
+        } => {
+            // `kodex-provider/byok/<model>` without a known source-provider
+            // is malformed and unrecoverable. Returning None keeps the
+            // preserve-existing / skip-guess restore logic engaged so a
+            // session is not snapped to another session's provider.
+            byok_source_provider_id(source_provider).map(|_| source_provider)
         }
-        return Some(provider);
     }
-    if let Some(rest) = trimmed.strip_prefix("kodex-provider:") {
-        return rest.split_once(':').map(|(provider, _)| provider);
-    }
-    None
 }
 
 fn model_from_provider_value(value: &str) -> Option<&str> {
-    let trimmed = value.trim();
-    if let Some(rest) = trimmed.strip_prefix("kodex-provider/") {
-        let (provider, model) = rest.split_once('/')?;
-        if provider == "byok" {
-            if let Some((source_provider, source_model)) = model.split_once('/') {
-                if byok_source_provider_id(source_provider).is_some() {
-                    return Some(source_model);
-                }
-            }
-        }
-        return Some(model);
-    }
-    if let Some(rest) = trimmed.strip_prefix("kodex-provider:") {
-        return rest.split_once(':').map(|(_, model)| model);
-    }
-    None
+    acp_core::model_codec::model_from_model_value(value)
 }
 
 /// Strip the provider prefix from a persisted model value so the UI can show

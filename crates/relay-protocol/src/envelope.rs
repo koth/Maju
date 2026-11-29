@@ -272,9 +272,8 @@ mod tests {
     fn control_request_roundtrips_and_echoes_request_id() {
         let request_id = Uuid::new_v4();
         let req = ControlRequest::Cancel { request_id };
-        let env =
-            Envelope::from_message(Some(request_id), &Message::ControlRequest(req.clone()))
-                .unwrap();
+        let env = Envelope::from_message(Some(request_id), &Message::ControlRequest(req.clone()))
+            .unwrap();
         assert_eq!(env.id, Some(request_id));
         assert_eq!(env.message_type, "control_request");
         let msg = env.into_message().unwrap();
@@ -321,7 +320,15 @@ mod tests {
         assert!(obj.contains_key("to_device_id"));
         assert!(obj.contains_key("nonce"));
         assert!(obj.contains_key("ciphertext"));
-        for key in ["payload", "type", "id", "message_type", "proto_version", "encoding", "ciphertext_b64"] {
+        for key in [
+            "payload",
+            "type",
+            "id",
+            "message_type",
+            "proto_version",
+            "encoding",
+            "ciphertext_b64",
+        ] {
             assert!(!obj.contains_key(key), "unexpected key {key}");
         }
     }

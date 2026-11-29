@@ -1,0 +1,86 @@
+{
+  "name": "bridge-resume-missing-fallback",
+  "description": "Missing stored thread is the only resume error that falls back to thread/start.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "missing-resume",
+      "expect": {
+        "kind": "request",
+        "method": "thread/resume",
+        "params": {"threadId": "thr_missing", "excludeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "error": {"code": -32600, "message": "no rollout found for thread id thr_missing"}
+        }
+      ]
+    },
+    {
+      "name": "fallback-start",
+      "expect": {"kind": "request", "method": "thread/start"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_replacement",
+              "sessionId": "thr_replacement",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_replacement.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    }
+  ]
+}

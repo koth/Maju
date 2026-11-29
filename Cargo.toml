@@ -5,6 +5,7 @@ members = [
     "crates/acp-core",
     "crates/app-core",
     "crates/browser-service",
+    "crates/codex-app-server-bridge",
     "crates/codebuddy-proxy",
     "crates/codebuddy-sdk",
     "crates/dsh-bridge",

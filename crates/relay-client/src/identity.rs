@@ -112,7 +112,8 @@ impl DeviceIdentity {
     /// Ed25519 verifying (public) key bytes, base64url-no-pad. Sent in
     /// `DeviceAuth` so the relay can verify `auth_signature`.
     pub fn device_pubkey_b64(&self) -> String {
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(self.signing_key.verifying_key().to_bytes())
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(self.signing_key.verifying_key().to_bytes())
     }
 
     /// Stable device identifier: base64url-no-pad(SHA-256(x25519_public_key)).
@@ -135,8 +136,8 @@ impl DeviceIdentity {
         phone_ephemeral_pubkey_b64: &str,
         salt: &[u8],
     ) -> Result<crate::crypto::SessionKey> {
-        let pub_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .decode(phone_ephemeral_pubkey_b64)?;
+        let pub_bytes =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(phone_ephemeral_pubkey_b64)?;
         let arr: [u8; 32] = pub_bytes
             .as_slice()
             .try_into()
@@ -169,9 +170,13 @@ impl DeviceIdentity {
     /// the file does not exist. Legacy 32-byte files are migrated to 64 bytes.
     pub fn load_or_create(path: &Path) -> Result<Self> {
         if path.exists() {
-            let bytes = std::fs::read(path).with_context(|| format!("read device key {:?}", path))?;
+            let bytes =
+                std::fs::read(path).with_context(|| format!("read device key {:?}", path))?;
             if bytes.len() != SECRET_FILE_LEN && bytes.len() != 32 {
-                anyhow::bail!("device key file is {} bytes, expected 32 or 64", bytes.len());
+                anyhow::bail!(
+                    "device key file is {} bytes, expected 32 or 64",
+                    bytes.len()
+                );
             }
             let identity = Self::from_bytes(&bytes);
             // Re-persist if we migrated a legacy 32-byte file (or otherwise
@@ -197,8 +202,7 @@ impl DeviceIdentity {
     ) -> Result<()> {
         let pubkey_bytes =
             base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(device_pubkey_b64)?;
-        let sig_bytes =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(signature_b64)?;
+        let sig_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(signature_b64)?;
         let verifying_key = VerifyingKey::from_bytes(
             pubkey_bytes
                 .as_slice()
@@ -257,13 +261,15 @@ mod tests {
         let id = DeviceIdentity::generate();
         let ts = 1_700_000_000_000u64;
         let sig = id.auth_signature(ts);
-        assert!(DeviceIdentity::verify_auth_signature(
-            &id.device_pubkey_b64(),
-            "other-device-id",
-            ts,
-            &sig
-        )
-        .is_err());
+        assert!(
+            DeviceIdentity::verify_auth_signature(
+                &id.device_pubkey_b64(),
+                "other-device-id",
+                ts,
+                &sig
+            )
+            .is_err()
+        );
     }
 
     #[test]

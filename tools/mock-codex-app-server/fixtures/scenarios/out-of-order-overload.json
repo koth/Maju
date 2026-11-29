@@ -1,0 +1,243 @@
+{
+  "name": "out-of-order-overload",
+  "description": "Numeric id 1 and string id 1 are outstanding together; responses reverse order. turn/start then fails with retryable -32001 before a successful retry.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "id": 0},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "numeric-thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "id": 1},
+      "send": [
+        {
+          "method": "thread/started",
+          "params": {
+            "thread": {
+              "id": "thr_new_out_of_order",
+              "sessionId": "thr_new_out_of_order",
+              "preview": "",
+              "ephemeral": true,
+              "modelProvider": "openai",
+              "createdAt": 1730940000,
+              "updatedAt": 1730940000,
+              "status": {"type": "idle"},
+              "path": null,
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "vscode",
+              "turns": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "string-thread-resume",
+      "expect": {
+        "kind": "request",
+        "method": "thread/resume",
+        "id": "1",
+        "params": {"threadId": "thr_existing_out_of_order", "excludeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_existing_out_of_order",
+              "sessionId": "thr_existing_out_of_order",
+              "preview": "resumed first",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730900000,
+              "updatedAt": 1730940000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/thr_existing_out_of_order.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "vscode",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "serviceTier": null,
+            "cwd": "/workspace",
+            "runtimeWorkspaceRoots": [],
+            "instructionSources": [],
+            "approvalPolicy": "untrusted",
+            "approvalsReviewer": "user",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": false},
+            "activePermissionProfile": null,
+            "reasoningEffort": "medium",
+            "multiAgentMode": "explicitRequestOnly",
+            "turnsBackwardsCursor": null,
+            "itemsBackwardsCursor": null,
+            "responseMarker": "resume-response-arrives-first"
+          }
+        },
+        {
+          "id": "${steps.numeric-thread-start.id}",
+          "result": {
+            "thread": {
+              "id": "thr_new_out_of_order",
+              "sessionId": "thr_new_out_of_order",
+              "preview": "",
+              "ephemeral": true,
+              "modelProvider": "openai",
+              "createdAt": 1730940000,
+              "updatedAt": 1730940000,
+              "status": {"type": "idle"},
+              "path": null,
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "vscode",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "serviceTier": null,
+            "cwd": "/workspace",
+            "runtimeWorkspaceRoots": [],
+            "instructionSources": [],
+            "approvalPolicy": "untrusted",
+            "approvalsReviewer": "user",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": false},
+            "activePermissionProfile": null,
+            "reasoningEffort": "medium",
+            "multiAgentMode": "explicitRequestOnly",
+            "responseMarker": "start-response-arrives-second"
+          }
+        }
+      ]
+    },
+    {
+      "name": "overloaded-turn-start",
+      "expect": {"kind": "request", "method": "turn/start", "id": 2},
+      "send": [
+        {
+          "id": "${request.id}",
+          "error": {
+            "code": -32001,
+            "message": "Server overloaded; retry later.",
+            "data": {"retryable": true, "retryAfterMs": 1, "attempt": 1}
+          }
+        },
+        {
+          "method": "future/codex/notification",
+          "params": {"afterOverload": true}
+        }
+      ]
+    },
+    {
+      "name": "retry-turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "id": "retry-turn",
+        "params": {"threadId": "thr_new_out_of_order"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_after_retry",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730940001
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_new_out_of_order",
+            "turn": {
+              "id": "turn_after_retry",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730940001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_new_out_of_order",
+            "turnId": "turn_after_retry",
+            "startedAtMs": 1730940001000,
+            "item": {"type": "reasoning", "id": "item_reasoning_1", "summary": [], "content": []}
+          }
+        },
+        {
+          "method": "item/reasoning/textDelta",
+          "params": {
+            "threadId": "thr_new_out_of_order",
+            "turnId": "turn_after_retry",
+            "itemId": "item_reasoning_1",
+            "delta": "Retry safely.",
+            "contentIndex": 0
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_new_out_of_order",
+            "turnId": "turn_after_retry",
+            "completedAtMs": 1730940002000,
+            "item": {
+              "type": "reasoning",
+              "id": "item_reasoning_1",
+              "summary": [],
+              "content": ["Retry safely."]
+            }
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_new_out_of_order",
+            "turn": {
+              "id": "turn_after_retry",
+              "items": [
+                {
+                  "type": "reasoning",
+                  "id": "item_reasoning_1",
+                  "summary": [],
+                  "content": ["Retry safely."]
+                }
+              ],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730940001,
+              "completedAt": 1730940003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

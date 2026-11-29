@@ -678,9 +678,9 @@ pub fn run_harness_session(
                 // (`throughSeq`); without it the harness answers with an empty
                 // page and the walk sees no prompts and no `turn/end` at all —
                 // forking then always failed with "轮次尚未完成".
-                let cursor = host
-                    .runtime()
-                    .block_on(resolve_history_cursor(&client, &session_id, &sink));
+                let cursor =
+                    host.runtime()
+                        .block_on(resolve_history_cursor(&client, &session_id, &sink));
                 let result = match user_message_text.as_deref() {
                     Some(text) => match host.runtime().block_on(find_prompt_turn_end_seq(
                         &client,
@@ -803,9 +803,11 @@ pub fn run_harness_session(
                 // (see `resolve_history_cursor`); a session with no page at all
                 // is blank, so its preset is still free to change.
                 let started = {
-                    let cursor = host
-                        .runtime()
-                        .block_on(resolve_history_cursor(&client, &session_id, &sink));
+                    let cursor = host.runtime().block_on(resolve_history_cursor(
+                        &client,
+                        &session_id,
+                        &sink,
+                    ));
                     if cursor == 0 {
                         false
                     } else {
@@ -816,7 +818,10 @@ pub fn run_harness_session(
                             max_messages: Some(1),
                         };
                         host.runtime()
-                            .block_on(client.session_history(Uuid::new_v4().to_string(), &history_payload))
+                            .block_on(
+                                client
+                                    .session_history(Uuid::new_v4().to_string(), &history_payload),
+                            )
                             .map(|value| !value.events.is_empty())
                             .unwrap_or(false)
                     }

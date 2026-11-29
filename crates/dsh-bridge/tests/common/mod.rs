@@ -835,7 +835,10 @@ async fn handle_connection(
                     // `throughSeq: -1` regression from shipping again: the fork
                     // boundary walk saw no prompt and no `turn/end`, so every
                     // fork failed with "轮次尚未完成".
-                    let page = parsed.pointer("/payload/args/request").cloned().unwrap_or(Value::Null);
+                    let page = parsed
+                        .pointer("/payload/args/request")
+                        .cloned()
+                        .unwrap_or(Value::Null);
                     let through_seq = page.get("throughSeq").and_then(Value::as_i64).unwrap_or(-1);
                     let before_seq = page.get("beforeSeq").and_then(Value::as_i64);
                     // The gateway validates the cut as a JS safe integer BEFORE

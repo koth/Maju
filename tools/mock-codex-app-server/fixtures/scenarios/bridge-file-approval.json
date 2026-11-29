@@ -1,0 +1,192 @@
+{
+  "name": "bridge-file-approval",
+  "description": "File change outside the workspace asks the host, then applies and completes under the same item id.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_file",
+              "sessionId": "thr_file",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_file.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_file", "input": [{"type": "text", "text": "Edit a file"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_file_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_file",
+            "turn": {
+              "id": "turn_file_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_file",
+            "turnId": "turn_file_1",
+            "startedAtMs": 1730910001000,
+            "item": {
+              "type": "fileChange",
+              "id": "patch-1",
+              "changes": [
+                {
+                  "path": "/tmp/outside.txt",
+                  "kind": {"type": "add"},
+                  "diff": "@@ -0,0 +1 @@\n+hello\n"
+                }
+              ],
+              "status": "inProgress"
+            }
+          }
+        },
+        {
+          "method": "item/fileChange/requestApproval",
+          "id": "file-approval-7",
+          "params": {
+            "threadId": "thr_file",
+            "turnId": "turn_file_1",
+            "itemId": "patch-1",
+            "startedAtMs": 1730910001500,
+            "reason": "outside workspace"
+          }
+        }
+      ]
+    },
+    {
+      "name": "file-approval-response",
+      "expect": {
+        "kind": "response",
+        "id": "file-approval-7",
+        "result": {"decision": "accept"}
+      },
+      "send": [
+        {
+          "method": "serverRequest/resolved",
+          "params": {"threadId": "thr_file", "requestId": "file-approval-7"}
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_file",
+            "turnId": "turn_file_1",
+            "completedAtMs": 1730910002000,
+            "item": {
+              "type": "fileChange",
+              "id": "patch-1",
+              "changes": [
+                {
+                  "path": "/tmp/outside.txt",
+                  "kind": {"type": "add"},
+                  "diff": "@@ -0,0 +1 @@\n+hello\n"
+                }
+              ],
+              "status": "completed"
+            }
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_file",
+            "turn": {
+              "id": "turn_file_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

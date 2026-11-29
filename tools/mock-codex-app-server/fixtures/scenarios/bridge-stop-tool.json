@@ -1,0 +1,164 @@
+{
+  "name": "bridge-stop-tool",
+  "description": "Stopping a running command uses whole-turn interrupt and settles the requested tool.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_stop",
+              "sessionId": "thr_stop",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_stop.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_stop", "input": [{"type": "text", "text": "Run a long command"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_stop",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_stop",
+            "turn": {
+              "id": "turn_stop",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_stop",
+            "turnId": "turn_stop",
+            "startedAtMs": 1730910001000,
+            "item": {
+              "type": "commandExecution",
+              "id": "cmd-stop",
+              "pluginId": null,
+              "scriptPath": null,
+              "command": "cargo test",
+              "cwd": "/workspace",
+              "processId": "4242",
+              "source": "agent",
+              "status": "inProgress",
+              "commandActions": [],
+              "aggregatedOutput": null,
+              "exitCode": null,
+              "durationMs": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "interrupt",
+      "expect": {
+        "kind": "request",
+        "method": "turn/interrupt",
+        "params": {"threadId": "thr_stop", "turnId": "turn_stop"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_stop",
+            "turn": {
+              "id": "turn_stop",
+              "items": [],
+              "itemsView": "full",
+              "status": "interrupted",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -29,14 +29,28 @@ Shared domain and presentation-facing data only.
 
 ### `crates/acp-core`
 
-ACP transport and protocol mapping layer.
+Transport and protocol mapping layer for agent backends, with ACP as the primary implementation.
 
-- `events.rs`: stable internal event contract emitted by ACP runtime.
-- `client.rs`: session orchestration and worker boundary.
-- `runtime.rs`: real ACP connection using the ACP client stack.
+- `events.rs`: stable internal `ClientEvent`/`SessionConfig` contract shared by ACP and direct backends.
+- `client.rs`: session orchestration and worker boundary (`SessionHandle`/`PromptTask`).
+- `runtime.rs`: ACP connection plus registered direct-backend dispatch (`HarnessBackend`, `CodexSessionBackend`).
 - `mapping.rs`: converts ACP updates into internal messages, tool events, and patch proposals.
+- `runtime/process/`: backend-neutral child-process, stdio line IO, SSH, and shutdown helpers.
+- `runtime/permissions`: `PermissionBroker` and neutral shell-policy evaluation shared with direct Codex.
 
-This crate should know ACP well and UI not at all.
+This crate owns transport edges and the stable event contract; UI knowledge stays out.
+
+### `crates/codex-app-server-bridge`
+
+Direct official Codex backend. Codex Core runs in the npm-installed `codex app-server --stdio` child process, not in the Kodex process.
+
+- `process.rs`: owned local/SSH stdio process lifecycle and version gate; the local binary is resolved from the npm global prefix, remote from the Kodex npm prefix.
+- `rpc.rs`: JSONL envelope dispatch, request correlation, server requests, timeouts, and overload retry.
+- `session.rs`: initialize, thread/turn lifecycle, steering, cancellation, approvals, config, commands, titles, usage, and fork.
+- `prompt.rs`: `UserPromptContent` → official `UserInput`, including workspace-safe references.
+- `mapping.rs`: official thread/item/turn notifications → `ClientEvent`, with delta/completion reconciliation.
+
+It depends on `acp-core` for the session/event/permission contracts and on the pinned `codex-app-server-protocol` for types. Raw app-server types do not reach app-core or the frontend. The backend is selected through structured `SessionConfig.codex_app_server` and remains behind the ACP-default `KODEX_CODEX_BACKEND` migration gate.
 
 ### `crates/app-core`
 
@@ -231,10 +245,12 @@ That separation is required so conversation state, patch state, and file persist
 
 ## Data Flow
 
-### ACP To Frontend
+### Agent Backends To Frontend
 
-- ACP runtime -> `acp-core`
-- `acp-core` -> app-core internal event
+- ACP runtime -> `acp-core` ACP mapping -> `ClientEvent`
+- Codex `app-server --stdio` -> `codex-app-server-bridge` mapping -> `ClientEvent`
+- dsh host RPC -> `dsh-bridge` mapping -> `ClientEvent`
+- `acp-core`/`SessionHandle` -> app-core internal event
 - app-core -> Tauri event payload
 - frontend store -> conversation, tooling, review, and editor UI
 
@@ -242,7 +258,7 @@ That separation is required so conversation state, patch state, and file persist
 
 - UI action -> Tauri invoke
 - Tauri command -> app-core operation
-- app-core -> ACP client or git-service or filesystem
+- app-core -> ACP client, Codex app-server bridge, dsh bridge, git-service, or filesystem
 - result -> DTO response and optional event broadcast
 
 ### Patch Review Flow

@@ -1,15 +1,16 @@
+use super::launch::SessionLaunchSpec;
 use super::*;
 
-struct PreparedSessionRuntime {
-    workspace_root: String,
-    agent_env: Vec<(String, String)>,
-    acp_port: u16,
-    remote_ssh: Option<RemoteSshSessionConfig>,
-    mcp_servers: Vec<acp_core::McpServer>,
-    harness_endpoint: Option<String>,
+pub(super) struct PreparedSessionRuntime {
+    pub(super) workspace_root: String,
+    pub(super) agent_env: Vec<(String, String)>,
+    pub(super) acp_port: u16,
+    pub(super) remote_ssh: Option<RemoteSshSessionConfig>,
+    pub(super) mcp_servers: Vec<acp_core::McpServerSpec>,
+    pub(super) harness_endpoint: Option<String>,
     /// DeepSeek Harness default agent preset for a new session (from settings).
     /// `None` for non-harness agents.
-    agent_preset: Option<String>,
+    pub(super) agent_preset: Option<String>,
     web_tools_mcp: Option<crate::web_tools_mcp::WebToolsLease>,
     image_mcp: Option<crate::image_mcp::ImageMcpLease>,
     /// This session's browser registration, when the tools were injected.
@@ -42,7 +43,7 @@ pub(super) fn prepare_web_tools_mcp(
     remote_session: bool,
 ) -> Result<
     (
-        Vec<acp_core::McpServer>,
+        Vec<acp_core::McpServerSpec>,
         Option<crate::web_tools_mcp::WebToolsLease>,
     ),
     String,
@@ -84,7 +85,7 @@ pub(crate) fn prepare_browser_mcp(
     session_id: &str,
 ) -> Result<
     (
-        Vec<acp_core::McpServer>,
+        Vec<acp_core::McpServerSpec>,
         Option<crate::browser_server::BrowserServerLease>,
     ),
     String,
@@ -187,7 +188,7 @@ pub(super) fn prepare_image_mcp(
     remote_session: bool,
 ) -> Result<
     (
-        Vec<acp_core::McpServer>,
+        Vec<acp_core::McpServerSpec>,
         Option<crate::image_mcp::ImageMcpLease>,
         workspace_model::ImageCapabilities,
     ),
@@ -490,8 +491,7 @@ impl Application {
             .as_deref()
             .map(is_codex_agent_label)
             .unwrap_or_else(|| {
-                let command = self.agent_command.to_ascii_lowercase();
-                command.contains("codex-acp") || command.contains("kodex-acp")
+                crate::settings::is_builtin_codex_command(&self.agent_command, &self.app_paths)
             })
     }
 
@@ -567,6 +567,8 @@ impl Application {
                 remote_path: &remote.remote_path,
                 ssh_password,
                 agent_cli: agent,
+                prefer_app_server: crate::settings::codex_app_server_enabled_for_agent(agent)
+                    .unwrap_or(false),
             },
             &crate::remote_ssh::SystemRemoteSshCommandRunner,
             |_| {},
@@ -621,15 +623,24 @@ impl Application {
 
     fn prepare_session_runtime(
         &self,
+        session_id: &str,
         agent_command: &str,
         model: &str,
         preset_override: Option<String>,
     ) -> Result<PreparedSessionRuntime, String> {
-        self.prepare_session_runtime_for_resume(agent_command, model, preset_override, false, None)
+        self.prepare_session_runtime_for_resume(
+            session_id,
+            agent_command,
+            model,
+            preset_override,
+            false,
+            None,
+        )
     }
 
     fn prepare_session_runtime_for_resume(
         &self,
+        session_id: &str,
         agent_command: &str,
         model: &str,
         preset_override: Option<String>,
@@ -730,14 +741,8 @@ impl Application {
             false,
         )?;
         mcp_servers.extend(image_servers);
-        let (browser_servers, _browser_lease) = prepare_browser_mcp(
-            &self.app_paths,
-            agent_command,
-            false,
-            // Placeholder registration: replaced below once the session id
-            // exists. The gate decision does not depend on it.
-            "pending",
-        )?;
+        let (browser_servers, browser_mcp) =
+            prepare_browser_mcp(&self.app_paths, agent_command, false, session_id)?;
         mcp_servers.extend(browser_servers);
         Ok(PreparedSessionRuntime {
             workspace_root,
@@ -749,7 +754,7 @@ impl Application {
             agent_preset: None,
             web_tools_mcp,
             image_mcp,
-            browser_mcp: None,
+            browser_mcp,
             image_capabilities,
         })
     }
@@ -793,33 +798,6 @@ impl Application {
             browser_mcp: None,
             image_capabilities: workspace_model::ImageCapabilities::assumed_native(),
         })
-    }
-
-    /// Register this session on the shared browser server.
-    ///
-    /// Runs at lease-adoption time, where the session row exists, so the
-    /// registration is keyed by the real id the panel and the agent will use.
-    /// `None` when browser tools were withheld, which is a normal outcome.
-    fn register_browser_for_session(
-        &self,
-        session_id: &str,
-    ) -> Option<crate::browser_server::BrowserServerLease> {
-        let settings = crate::settings::load_app_settings(&self.app_paths);
-        let servers = crate::shared_mcp::shared_mcp()
-            .browser_server(&self.app_paths, &settings.browser)
-            .ok()?;
-        let input = crate::browser_injection::input_for(
-            &self.app_paths,
-            &self.agent_command,
-            self.is_remote_workspace(),
-            servers.adapter().exposed_tools().len(),
-        );
-        if crate::browser_injection::reason_key(&crate::browser_injection::resolve(&input))
-            .is_some()
-        {
-            return None;
-        }
-        crate::browser_server::BrowserServerLease::register(servers.handle(), session_id).ok()
     }
 
     /// Release this session's browser, if it has one.
@@ -1456,6 +1434,7 @@ impl Application {
             .ok()
             .flatten();
         let prepared_runtime = self.prepare_session_runtime_for_resume(
+            &session_id,
             &agent_command,
             &self.ui.session.model,
             reconnect_preset,
@@ -1464,20 +1443,29 @@ impl Application {
             // construction — no override needed.
             None,
         )?;
-        let mut session = SessionHandle::start(SessionConfig {
-            workspace_root: prepared_runtime.workspace_root,
-            app_data_root: self.app_paths.root().display().to_string(),
-            model: self.ui.session.model.clone(),
-            agent_command: agent_command.clone(),
-            agent_env: prepared_runtime.agent_env,
-            resume_session_id: resume_id,
-            log_id: make_log_id(),
-            acp_port: prepared_runtime.acp_port,
-            remote_ssh: prepared_runtime.remote_ssh.clone(),
-            mcp_servers: prepared_runtime.mcp_servers.clone(),
-            harness_endpoint: prepared_runtime.harness_endpoint.clone(),
-            agent_preset: prepared_runtime.agent_preset.clone(),
-        })
+        let agent_identity = self
+            .ui
+            .session
+            .agent_cli
+            .as_deref()
+            .and_then(crate::settings::agent_id_for_label)
+            .unwrap_or_else(|| crate::settings::default_agent_for_new_work(&self.app_paths));
+        let codex_app_server = crate::settings::codex_app_server_config_for_launch(
+            agent_identity,
+            &agent_command,
+            &self.app_paths,
+            self.is_remote_workspace(),
+            false,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut session = SessionLaunchSpec::from_prepared(
+            self.ui.session.model.clone(),
+            agent_command.clone(),
+            &prepared_runtime,
+            resume_id,
+            codex_app_server,
+        )
+        .start(&self.app_paths)
         .map_err(|e| e.to_string())?;
         if let Some(acp_id) = resume_id_for_handle {
             session.id = acp_id;
@@ -1490,17 +1478,13 @@ impl Application {
             Some(current_mode),
         );
 
-        // Read the id before the handle is moved into `self.session`: the
-        // browser registration is keyed by the id the panel and the agent use.
-        let browser_session_id = session.id.to_string();
-
         self.session = session;
         self.agent_command = agent_command;
         self.acp_port = prepared_runtime.acp_port;
         self.remote_ssh = prepared_runtime.remote_ssh;
         self.web_tools_mcp = prepared_runtime.web_tools_mcp;
         self.image_mcp = prepared_runtime.image_mcp;
-        self.browser_mcp = self.register_browser_for_session(&browser_session_id);
+        self.browser_mcp = prepared_runtime.browser_mcp;
         self.ui.image_capabilities = prepared_runtime.image_capabilities;
         self.ui.session.status = SessionStatus::Idle;
         self.ui.prompt_capabilities = Default::default();
@@ -1640,6 +1624,7 @@ impl Application {
             .flatten()
             .filter(|root| !root.is_empty());
         let prepared_runtime = self.prepare_session_runtime_for_resume(
+            id,
             &session_agent_command,
             &model,
             stored_preset,
@@ -1648,21 +1633,33 @@ impl Application {
         )?;
         let agent_cli_label =
             active_agent_label_for_command(&session_agent_command, stored_agent_cli);
-        let mut session = SessionHandle::start(SessionConfig {
-            workspace_root: prepared_runtime.workspace_root,
-            app_data_root: self.app_paths.root().display().to_string(),
-            model: model.clone(),
-            agent_command: session_agent_command.clone(),
+        let agent_identity = crate::settings::agent_id_for_label(&agent_cli_label)
+            .unwrap_or_else(|| crate::settings::default_agent_for_new_work(&self.app_paths));
+        let codex_app_server = crate::settings::codex_app_server_config_for_launch(
+            agent_identity,
+            &session_agent_command,
+            &self.app_paths,
+            self.is_remote_workspace(),
+            resume_override.force_replay,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut session = SessionLaunchSpec {
             agent_env: prepared_runtime.agent_env,
             resume_session_id: resume_acp_id,
-            log_id: make_log_id(),
             acp_port: prepared_runtime.acp_port,
             remote_ssh: prepared_runtime.remote_ssh.clone(),
             mcp_servers: prepared_runtime.mcp_servers.clone(),
             harness_endpoint: prepared_runtime.harness_endpoint.clone(),
             agent_preset: prepared_runtime.agent_preset.clone(),
-        })
-        .map_err(|e| e.to_string())?;
+            codex_app_server,
+            ..SessionLaunchSpec::new(
+                prepared_runtime.workspace_root,
+                model.clone(),
+                session_agent_command.clone(),
+            )
+        }
+        .start(&self.app_paths)
+        .map_err(|error| error.to_string())?;
         let _ = session.set_permission_mode(mode.as_deref().unwrap_or("Build"));
         let _ = super::config::queue_codex_agent_mode_for_policy_mode(
             &mut session,
@@ -1832,25 +1829,41 @@ impl Application {
         preset: Option<String>,
     ) -> Result<SessionRuntime, String> {
         let agent_command = self.prepare_agent_command_for_new_session(agent)?;
-        let prepared_runtime =
-            self.prepare_session_runtime(&agent_command, &initial_model, preset)?;
+        let prepared_runtime = self.prepare_session_runtime(
+            &session_id.to_string(),
+            &agent_command,
+            &initial_model,
+            preset,
+        )?;
 
         let agent_cli_label = crate::settings::agent_label_for_command(&agent_command);
-        let mut session = SessionHandle::start(SessionConfig {
-            workspace_root: prepared_runtime.workspace_root,
-            app_data_root: self.app_paths.root().display().to_string(),
-            model: initial_model.clone(),
-            agent_command: agent_command.clone(),
+        let agent_identity = agent
+            .or_else(|| crate::settings::agent_id_for_label(&agent_cli_label))
+            .unwrap_or_else(|| crate::settings::default_agent_for_new_work(&self.app_paths));
+        let codex_app_server = crate::settings::codex_app_server_config_for_launch(
+            agent_identity,
+            &agent_command,
+            &self.app_paths,
+            self.is_remote_workspace(),
+            false,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut session = SessionLaunchSpec {
             agent_env: prepared_runtime.agent_env,
-            resume_session_id: None,
-            log_id: make_log_id(),
             acp_port: prepared_runtime.acp_port,
             remote_ssh: prepared_runtime.remote_ssh.clone(),
             mcp_servers: prepared_runtime.mcp_servers.clone(),
             harness_endpoint: prepared_runtime.harness_endpoint.clone(),
             agent_preset: prepared_runtime.agent_preset.clone(),
-        })
-        .map_err(|e| e.to_string())?;
+            codex_app_server,
+            ..SessionLaunchSpec::new(
+                prepared_runtime.workspace_root,
+                initial_model.clone(),
+                agent_command.clone(),
+            )
+        }
+        .start(&self.app_paths)
+        .map_err(|error| error.to_string())?;
         let _ = session.set_permission_mode("Build");
         let _ = super::config::queue_codex_agent_mode_for_policy_mode(
             &mut session,

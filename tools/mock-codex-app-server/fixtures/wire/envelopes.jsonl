@@ -1,0 +1,6 @@
+{"method":"item/commandExecution/requestApproval","id":"approval-wire-1","params":{"threadId":"thr_wire","turnId":"turn_wire","itemId":"item_wire","startedAtMs":1730910001000,"command":"cargo test","cwd":"/workspace"},"trace":{"spanId":"server-request-metadata"}}
+{"method":"future/codex/notification","params":{"threadId":"thr_wire","additive":{"nested":true}}}
+{"id":"approval-wire-1","result":{"decision":"accept"}}
+{"id":404,"error":{"code":-32601,"message":"Method not found","data":{"method":"future/codex/request"}}}
+{"id":7,"error":{"code":-32001,"message":"Server overloaded; retry later.","data":{"retryable":true}}}
+{"id":"7","result":{"turn":{"id":"turn_wire","items":[],"status":"inProgress","error":null}},"trace":{"spanId":"response-metadata"}}

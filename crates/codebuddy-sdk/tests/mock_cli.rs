@@ -1,6 +1,6 @@
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
-use serde_json::{Value, json};
 /// Spawn a mock CLI that speaks stream-json over stdio.
 ///
 /// The mock:
@@ -31,7 +31,11 @@ impl MockCli {
             .spawn()?;
         let stdin = child.stdin.take().expect("stdin");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
-        Ok(Self { stdin, stdout, child })
+        Ok(Self {
+            stdin,
+            stdout,
+            child,
+        })
     }
     pub fn write(&mut self, line: &str) {
         let _ = self.stdin.write_all(line.as_bytes());

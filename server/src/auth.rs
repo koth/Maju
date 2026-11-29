@@ -80,8 +80,7 @@ pub fn verify_device_auth_signature(auth: &DeviceAuth) -> Result<()> {
     let sig_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&auth.signature)
         .map_err(|_| RelayError::InvalidSignature)?;
-    let signature = Signature::from_slice(&sig_bytes)
-        .map_err(|_| RelayError::InvalidSignature)?;
+    let signature = Signature::from_slice(&sig_bytes).map_err(|_| RelayError::InvalidSignature)?;
     let message = format!("{}:{}", auth.device_id, auth.timestamp_ms);
     verifying_key
         .verify(message.as_bytes(), &signature)
@@ -162,10 +161,7 @@ mod tests {
         assert!(validate_timestamp(now_ms.saturating_sub(1_000_000), 300).is_err());
     }
 
-    fn sign_auth(
-        device_id: &str,
-        timestamp_ms: u64,
-    ) -> (String, String) {
+    fn sign_auth(device_id: &str, timestamp_ms: u64) -> (String, String) {
         use ed25519_dalek::{Signer, SigningKey};
         use rand_core::OsRng;
         let signing_key = SigningKey::generate(&mut OsRng);
@@ -179,8 +175,7 @@ mod tests {
 
     #[test]
     fn verify_accepts_valid_ed25519_signature() {
-        let device_id =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0u8; 32]);
+        let device_id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0u8; 32]);
         let ts = 1_700_000_000_000u64;
         let (pubkey, sig) = sign_auth(&device_id, ts);
         let auth = DeviceAuth {
@@ -194,8 +189,7 @@ mod tests {
 
     #[test]
     fn verify_rejects_tampered_message() {
-        let device_id =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0u8; 32]);
+        let device_id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0u8; 32]);
         let ts = 1_700_000_000_000u64;
         let (pubkey, sig) = sign_auth(&device_id, ts);
         // Sign over a different device_id than the auth carries.

@@ -19,7 +19,11 @@ async fn main() -> anyhow::Result<()> {
             // A 4xx (e.g. cooldown / invalid email) still proves the HTTP
             // path is reachable; only transport failures mean it's broken.
             let msg = format!("{e:#}");
-            if msg.contains("request") || msg.contains("dns") || msg.contains("tls") || msg.contains("connect") {
+            if msg.contains("request")
+                || msg.contains("dns")
+                || msg.contains("tls")
+                || msg.contains("connect")
+            {
                 eprintln!("TRANSPORT ERR: {msg}");
                 std::process::exit(1);
             }

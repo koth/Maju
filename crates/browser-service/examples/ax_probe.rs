@@ -22,7 +22,9 @@ use browser_service::cdp::CdpClient;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let endpoint = args.next().unwrap_or_else(|| "http://127.0.0.1:9333".to_string());
+    let endpoint = args
+        .next()
+        .unwrap_or_else(|| "http://127.0.0.1:9333".to_string());
     let show_text = args.any(|arg| arg == "--text");
 
     let client = CdpClient::connect(&endpoint).await?;
@@ -57,7 +59,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         browser_service::ax::act(
             &client,
             &target,
-            Target::Element { index, backend_id: backend },
+            Target::Element {
+                index,
+                backend_id: backend,
+            },
             &Action::Fill(value.to_string()),
         )
         .await?;
@@ -124,13 +129,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         point.get("x").and_then(|value| value.as_f64()),
         point.get("y").and_then(|value| value.as_f64()),
     ) {
-        browser_service::ax::act(
-            &client,
-            &target,
-            Target::Point { x, y },
-            &Action::Click,
-        )
-        .await?;
+        browser_service::ax::act(&client, &target, Target::Point { x, y }, &Action::Click).await?;
         let next = capture(&client, Some(&target), SettleOptions::default()).await?;
         let observed = observer.observe(
             &next.doc,
@@ -152,7 +151,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &client,
         &target,
         Target::Point { x: 400.0, y: 300.0 },
-        &Action::Scroll { dx: 0.0, dy: -200.0 },
+        &Action::Scroll {
+            dx: 0.0,
+            dy: -200.0,
+        },
     )
     .await?;
     let after_scroll = browser_service::ax::evaluate_on_page(&client, &target, "window.scrollY")

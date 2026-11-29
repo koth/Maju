@@ -1,0 +1,242 @@
+{
+  "name": "bridge-title",
+  "description": "Ephemeral title helper runs after the first turn, filters its transcript, and sets the main thread name.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "main-thread",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {"model": "gpt-5.1-codex"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_main",
+              "sessionId": "thr_main",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_main.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "main-turn",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_main", "input": [{"type": "text", "text": "Fix auth"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_main",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_main",
+            "turn": {
+              "id": "turn_main",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_main",
+            "turnId": "turn_main",
+            "startedAtMs": 1730910001000,
+            "item": {"type": "agentMessage", "id": "item_main", "text": ""}
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_main",
+            "turnId": "turn_main",
+            "itemId": "item_main",
+            "delta": "hi"
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_main",
+            "turnId": "turn_main",
+            "completedAtMs": 1730910002000,
+            "item": {"type": "agentMessage", "id": "item_main", "text": "hi"}
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_main",
+            "turn": {
+              "id": "turn_main",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-thread",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {"ephemeral": true, "sandbox": "read-only"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_title",
+              "sessionId": "thr_title",
+              "preview": "",
+              "ephemeral": true,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_title.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "readOnly"},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-turn",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_title"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_title",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_title",
+            "turnId": "turn_title",
+            "completedAtMs": 1730910002000,
+            "item": {"type": "agentMessage", "id": "item_title", "text": "重构认证流程"}
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-name",
+      "expect": {
+        "kind": "request",
+        "method": "thread/name/set",
+        "params": {"threadId": "thr_main", "name": "重构认证流程"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        }
+      ]
+    }
+  ]
+}

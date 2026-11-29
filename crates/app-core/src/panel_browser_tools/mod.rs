@@ -214,7 +214,10 @@ pub async fn call(
     // 面板只有一个:任何两个会话的动作落到同一批 tab 上。把调用串行化,
     // 让并发会话彼此看到的是完整动作,而不是互相踩掉的半次点击。
     static CALLS: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    let _guard = CALLS.get_or_init(|| tokio::sync::Mutex::new(())).lock().await;
+    let _guard = CALLS
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
 
     let leaf = exposed_name
         .strip_prefix(NATIVE_PREFIX)
@@ -441,7 +444,11 @@ async fn exec(
 /// document. Settling and asking again is the difference between an answer
 /// and a spurious error. Only idempotent commands may come through here:
 /// retrying an action would act twice.
-async fn exec_read(driver: &dyn PanelDriver, tab_id: &str, request: &Value) -> Result<Value, String> {
+async fn exec_read(
+    driver: &dyn PanelDriver,
+    tab_id: &str,
+    request: &Value,
+) -> Result<Value, String> {
     debug_assert!(matches!(
         request.get("cmd").and_then(Value::as_str),
         Some("snapshot" | "text" | "info" | "ping")
@@ -485,9 +492,15 @@ fn action_uncertain(action: &str, snap: &str) -> String {
 async fn snapshot_of(driver: &dyn PanelDriver, tab_id: &str) -> Result<String, String> {
     let snap = exec_read(driver, tab_id, &json!({"cmd": "snapshot"})).await?;
     let url = snap.get("url").and_then(Value::as_str).unwrap_or_default();
-    let title = snap.get("title").and_then(Value::as_str).unwrap_or_default();
+    let title = snap
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let yaml = snap.get("yaml").and_then(Value::as_str).unwrap_or_default();
-    let truncated = snap.get("truncated").and_then(Value::as_bool).unwrap_or(false);
+    let truncated = snap
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut yaml = yaml.to_string();
     if yaml.len() > MAX_SNAPSHOT_CHARS {
         yaml.truncate(MAX_SNAPSHOT_CHARS);
@@ -587,7 +600,8 @@ async fn tabs_action(driver: &dyn PanelDriver, args: &Value) -> Result<String, S
             let index = args
                 .get("index")
                 .and_then(Value::as_u64)
-                .ok_or_else(|| "browser_tabs select 需要 index".to_string())? as usize;
+                .ok_or_else(|| "browser_tabs select 需要 index".to_string())?
+                as usize;
             let tab = tabs
                 .get(index)
                 .ok_or_else(|| format!("没有第 {index} 个标签页(共 {} 个)", tabs.len()))?;
@@ -600,7 +614,8 @@ async fn tabs_action(driver: &dyn PanelDriver, args: &Value) -> Result<String, S
             let index = args
                 .get("index")
                 .and_then(Value::as_u64)
-                .ok_or_else(|| "browser_tabs close 需要 index".to_string())? as usize;
+                .ok_or_else(|| "browser_tabs close 需要 index".to_string())?
+                as usize;
             let tab = tabs
                 .get(index)
                 .ok_or_else(|| format!("没有第 {index} 个标签页(共 {} 个)", tabs.len()))?;
@@ -714,7 +729,10 @@ mod tests {
                 .filter(|script| {
                     request_json(script)
                         .and_then(|request| {
-                            request.get("cmd").and_then(Value::as_str).map(str::to_string)
+                            request
+                                .get("cmd")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
                         })
                         .as_deref()
                         == Some(cmd)
@@ -732,8 +750,8 @@ mod tests {
             _timeout: Duration,
         ) -> Result<Value, String> {
             self.scripts.lock().unwrap().push(script.to_string());
-            let request = request_json(script)
-                .ok_or_else(|| "script did not carry a request".to_string())?;
+            let request =
+                request_json(script).ok_or_else(|| "script did not carry a request".to_string())?;
             let cmd = request
                 .get("cmd")
                 .and_then(Value::as_str)
@@ -785,7 +803,12 @@ mod tests {
             self.tabs.lock().unwrap().retain(|tab| tab.tab_id != tab_id);
             let mut active = self.active.lock().unwrap();
             if active.as_deref() == Some(tab_id) {
-                *active = self.tabs.lock().unwrap().last().map(|tab| tab.tab_id.clone());
+                *active = self
+                    .tabs
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .map(|tab| tab.tab_id.clone());
             }
             Ok(())
         }
@@ -804,12 +827,12 @@ mod tests {
         }
     }
 
-
     /// Pull the request JSON out of an exec script by brace matching: the
     /// script wraps the call in a function body, so a suffix trim is not
     /// enough.
     fn request_json(script: &str) -> Option<Value> {
-        let start = script.rfind("window.__kodexBrowser.exec(")? + "window.__kodexBrowser.exec(".len();
+        let start =
+            script.rfind("window.__kodexBrowser.exec(")? + "window.__kodexBrowser.exec(".len();
         let tail = &script[start..];
         let mut depth = 0i32;
         let mut end = None;
@@ -831,10 +854,17 @@ mod tests {
 
     #[test]
     fn request_json_reads_through_the_wrapper() {
-        let script = format!("(function(){{ /* engine */\nreturn window.__kodexBrowser.exec({{}}); }})()");
+        let script =
+            format!("(function(){{ /* engine */\nreturn window.__kodexBrowser.exec({{}}); }})()");
         assert_eq!(request_json(&script), Some(json!({})));
-        let script = format!("(function(){{\nreturn window.__kodexBrowser.exec({}); }})()", json!({"cmd": "type", "values": ["b"]}));
-        assert_eq!(request_json(&script), Some(json!({"cmd": "type", "values": ["b"]})));
+        let script = format!(
+            "(function(){{\nreturn window.__kodexBrowser.exec({}); }})()",
+            json!({"cmd": "type", "values": ["b"]})
+        );
+        assert_eq!(
+            request_json(&script),
+            Some(json!({"cmd": "type", "values": ["b"]}))
+        );
     }
 
     fn snapshot_answer() -> Value {
@@ -843,9 +873,7 @@ mod tests {
 
     #[tokio::test]
     async fn navigate_opens_a_tab_when_the_panel_has_none() {
-        let driver = std::sync::Arc::new(
-            FakeDriver::new().answer("snapshot", snapshot_answer()),
-        );
+        let driver = std::sync::Arc::new(FakeDriver::new().answer("snapshot", snapshot_answer()));
 
         let text = dispatch(
             driver.as_ref(),
@@ -889,8 +917,16 @@ mod tests {
         .unwrap();
 
         let scripts = driver.scripts.lock().unwrap();
-        assert!(scripts[0].contains(r#""cmd": "click""#) || scripts[0].contains(r#""cmd":"click""#), "got {}", scripts[0]);
-        assert!(scripts[0].contains(r#""ref": "e1""#) || scripts[0].contains(r#""ref":"e1""#), "got {}", scripts[0]);
+        assert!(
+            scripts[0].contains(r#""cmd": "click""#) || scripts[0].contains(r#""cmd":"click""#),
+            "got {}",
+            scripts[0]
+        );
+        assert!(
+            scripts[0].contains(r#""ref": "e1""#) || scripts[0].contains(r#""ref":"e1""#),
+            "got {}",
+            scripts[0]
+        );
         assert!(text.contains("已点击 link \"x\""), "got {text}");
     }
 

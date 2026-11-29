@@ -79,10 +79,7 @@ impl Rendered {
             out.push('\n');
         }
         if self.omitted > 0 {
-            out.push_str(&format!(
-                "… {} more elements omitted\n",
-                self.omitted
-            ));
+            out.push_str(&format!("… {} more elements omitted\n", self.omitted));
         }
         out
     }
@@ -153,7 +150,12 @@ impl Rendered {
                 .map(|line| Line {
                     // The element's identity, not its position. The root has no
                     // identity and is always 0.
-                    index: identities.ids.get(line.node).copied().flatten().unwrap_or(0),
+                    index: identities
+                        .ids
+                        .get(line.node)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(0),
                     depth: line.depth,
                     body: line.body,
                     backend: line.backend,
@@ -169,11 +171,8 @@ pub fn collect(doc: &WireDoc, options: RenderOptions) -> Collected {
     let mut collected = Collected::default();
     let mut budget = options.max_chars;
 
-    let mut stack: Vec<(usize, usize)> = doc
-        .root
-        .into_iter()
-        .map(|index| (index, 0usize))
-        .collect();
+    let mut stack: Vec<(usize, usize)> =
+        doc.root.into_iter().map(|index| (index, 0usize)).collect();
     let mut seen = std::collections::HashSet::new();
 
     while let Some((index, depth)) = stack.pop() {
@@ -243,8 +242,8 @@ fn describe(node: &WireNode, parent: Option<&WireNode>, doc: &WireDoc) -> Option
     }
 
     let display = role_display(&node.role);
-    let is_root = node.role.eq_ignore_ascii_case("RootWebArea")
-        || node.role.eq_ignore_ascii_case("WebArea");
+    let is_root =
+        node.role.eq_ignore_ascii_case("RootWebArea") || node.role.eq_ignore_ascii_case("WebArea");
     let is_text = is_static_text(&node.role);
     // A root with no accessible name is common; the tab title is the best
     // label the page has, and an unlabelled first line is not worth the token
@@ -286,8 +285,8 @@ fn describe(node: &WireNode, parent: Option<&WireNode>, doc: &WireDoc) -> Option
     }
 
     // Where the name lands depends on how trustworthy it is.
-    let demote = node.name_source.as_deref() == Some("attribute")
-        || node.role.eq_ignore_ascii_case("link");
+    let demote =
+        node.name_source.as_deref() == Some("attribute") || node.role.eq_ignore_ascii_case("link");
     if !name.is_empty() && !demote {
         body.push(' ');
         body.push_str(&truncate(name, 400));
@@ -350,10 +349,7 @@ fn is_inline_textbox(role: &str) -> bool {
 /// A line that reads `URL: example.com/path` tells the model where it is; the
 /// `https://www.` prefix tells it what it already assumes.
 pub fn display_url(url: &str) -> String {
-    let without_scheme = url
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(url);
+    let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
     let without_www = without_scheme
         .strip_prefix("www.")
         .unwrap_or(without_scheme);
@@ -413,7 +409,10 @@ mod tests {
         root.name = String::new();
         let doc = doc(vec![root, node("heading", "Welcome", Some(0), vec![])]);
         let text = text_for(&doc);
-        assert!(text.starts_with("0 AXWebArea Example Domain"), "got {text:?}");
+        assert!(
+            text.starts_with("0 AXWebArea Example Domain"),
+            "got {text:?}"
+        );
     }
 
     #[test]
@@ -486,7 +485,10 @@ mod tests {
         let mut node_with_all = node("textbox", "Coupon", Some(0), vec![]);
         node_with_all.description = Some("D".to_string());
         node_with_all.value = Some("SAVE10".to_string());
-        let doc = doc(vec![node("RootWebArea", "Example", None, vec![1]), node_with_all]);
+        let doc = doc(vec![
+            node("RootWebArea", "Example", None, vec![1]),
+            node_with_all,
+        ]);
         let text = text_for(&doc);
         assert!(
             text.contains("\t1 text field Coupon, Help: D, Value: SAVE10"),
@@ -498,9 +500,15 @@ mod tests {
     fn a_checked_checkbox_reports_its_value() {
         let mut checkbox = node("checkbox", "Remember me", Some(0), vec![]);
         checkbox.states = vec!["checked".to_string(), "focused".to_string()];
-        let doc = doc(vec![node("RootWebArea", "Example", None, vec![1]), checkbox]);
+        let doc = doc(vec![
+            node("RootWebArea", "Example", None, vec![1]),
+            checkbox,
+        ]);
         let text = text_for(&doc);
-        assert!(text.contains("\t1 checkbox Remember me, Value: 1"), "got {text:?}");
+        assert!(
+            text.contains("\t1 checkbox Remember me, Value: 1"),
+            "got {text:?}"
+        );
     }
 
     #[test]
@@ -555,7 +563,11 @@ mod tests {
             node("button", "Go", Some(0), vec![]),
         ]);
         let text = text_for(&doc);
-        assert_eq!(text.lines().count(), 2, "the header and the button: {text:?}");
+        assert_eq!(
+            text.lines().count(),
+            2,
+            "the header and the button: {text:?}"
+        );
         assert!(text.contains("\t1 button Go"));
     }
 
@@ -595,7 +607,10 @@ mod tests {
             node("link", "Docs", Some(1), vec![]),
         ]);
         let text = text_for(&doc);
-        assert!(text.contains("\n\t1 link Description: Docs"), "got {text:?}");
+        assert!(
+            text.contains("\n\t1 link Description: Docs"),
+            "got {text:?}"
+        );
     }
 
     #[test]
@@ -614,13 +629,20 @@ mod tests {
                 ..RenderOptions::default()
             },
         );
-        assert_eq!(text.lines().count(), 6, "five lines and the truncation note");
+        assert_eq!(
+            text.lines().count(),
+            6,
+            "five lines and the truncation note"
+        );
         assert!(text.contains("more elements omitted"));
     }
 
     #[test]
     fn url_shows_the_destination_without_the_ceremony() {
-        assert_eq!(display_url("https://www.example.com/a?b=1"), "example.com/a?b=1");
+        assert_eq!(
+            display_url("https://www.example.com/a?b=1"),
+            "example.com/a?b=1"
+        );
         assert_eq!(display_url("http://localhost:3000/"), "localhost:3000/");
         assert_eq!(display_url("about:blank"), "about:blank");
     }

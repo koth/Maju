@@ -1,0 +1,386 @@
+{
+  "name": "bridge-two-turns",
+  "description": "Two consecutive turns keep independent text and exactly one terminal per turn.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_turns",
+              "sessionId": "thr_turns",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_turns.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "turn-one",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_turns", "input": [{"type": "text", "text": "one"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_one",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_turns",
+            "turn": {
+              "id": "turn_one",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_turns",
+            "turnId": "turn_one",
+            "startedAtMs": 1730910001000,
+            "item": {"type": "agentMessage", "id": "item_one", "text": ""}
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_turns",
+            "turnId": "turn_one",
+            "itemId": "item_one",
+            "delta": "A"
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_turns",
+            "turn": {
+              "id": "turn_one",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-thread",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {"ephemeral": true, "sandbox": "read-only"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_turns_title",
+              "sessionId": "thr_turns_title",
+              "preview": "",
+              "ephemeral": true,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_turns_title.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "readOnly"},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-turn",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_turns_title"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_turns_title",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_turns_title",
+            "turnId": "turn_turns_title",
+            "completedAtMs": 1730910002000,
+            "item": {"type": "agentMessage", "id": "item_turns_title", "text": "First"}
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-name",
+      "expect": {
+        "kind": "request",
+        "method": "thread/name/set",
+        "params": {"threadId": "thr_turns", "name": "First"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        }
+      ]
+    },
+    {
+      "name": "turn-two",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_turns", "input": [{"type": "text", "text": "two"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_two",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910004,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_turns",
+            "turn": {
+              "id": "turn_two",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910004
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_turns",
+            "turnId": "turn_two",
+            "startedAtMs": 1730910004000,
+            "item": {"type": "agentMessage", "id": "item_two", "text": ""}
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_turns",
+            "turnId": "turn_two",
+            "itemId": "item_two",
+            "delta": "B"
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_turns",
+            "turn": {
+              "id": "turn_two",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910004,
+              "completedAt": 1730910006,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-thread-two",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {"ephemeral": true, "sandbox": "read-only"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_turns_title_two",
+              "sessionId": "thr_turns_title_two",
+              "preview": "",
+              "ephemeral": true,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_turns_title_two.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "readOnly"},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-turn-two",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_turns_title_two"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_turns_title_two",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_turns_title_two",
+            "turnId": "turn_turns_title_two",
+            "completedAtMs": 1730910002000,
+            "item": {"type": "agentMessage", "id": "item_turns_title_two", "text": "Second"}
+          }
+        }
+      ]
+    },
+    {
+      "name": "title-name-two",
+      "expect": {
+        "kind": "request",
+        "method": "thread/name/set",
+        "params": {"threadId": "thr_turns", "name": "Second"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        }
+      ]
+    }
+  ]
+}

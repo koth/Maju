@@ -1428,7 +1428,8 @@ mod tests {
         // live — which is how a fork child's transcript ended up holding tool
         // calls only (the live mapping drops assistant text and user prompts).
         let (sink, _rx) = test_sink();
-        sink.last_seq.store(32, std::sync::atomic::Ordering::Release);
+        sink.last_seq
+            .store(32, std::sync::atomic::Ordering::Release);
 
         map_mux_frame(
             &mux(serde_json::json!({
@@ -2899,15 +2900,18 @@ mod tests {
             .events
             .iter()
             .find_map(|event| match event {
-                ClientEvent::ToolCompleted {
-                    id, raw_output, ..
-                } => Some((id.clone(), raw_output.clone())),
+                ClientEvent::ToolCompleted { id, raw_output, .. } => {
+                    Some((id.clone(), raw_output.clone()))
+                }
                 _ => None,
             })
             .expect("expected ToolCompleted for the v4 tool result");
         assert_eq!(completed.0, "call-v4", "completion must carry the call id");
         assert!(
-            completed.1.as_deref().is_some_and(|raw| raw.contains("file-a")),
+            completed
+                .1
+                .as_deref()
+                .is_some_and(|raw| raw.contains("file-a")),
             "raw_output must carry the v4 payload text: {:?}",
             completed.1
         );

@@ -1,0 +1,20 @@
+[package]
+name = "codex-app-server-bridge"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+acp-core = { path = "../acp-core" }
+anyhow.workspace = true
+futures.workspace = true
+codex-app-server-protocol = { git = "https://github.com/openai/codex", rev = "e363b08c9175ac1cbe5893615dd2cb9ddf95043b" }
+serde.workspace = true
+serde_json.workspace = true
+shell-words.workspace = true
+tokio = { workspace = true, features = ["macros", "process", "io-util"] }
+tracing.workspace = true
+uuid.workspace = true
+workspace-model = { path = "../workspace-model" }
+
+[dev-dependencies]
+tempfile.workspace = true

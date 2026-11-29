@@ -1,14 +1,14 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
-use serde_json::{Value, json};
-use tokio::sync::{Mutex, mpsc, oneshot, watch};
-use tokio::time::timeout;
 use crate::error::{SdkError, SdkResult};
 use crate::mcp;
 use crate::options::{SdkCapabilities, SessionOptions};
 use crate::protocol::messages::Message;
 use crate::transport::SubprocessTransport;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
+use tokio::time::timeout;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Orchestrates the control protocol for one CLI session: background reader,
 /// `control_request`/`control_response` pairing by `request_id`, reverse
@@ -73,7 +73,11 @@ impl Query {
             while let Some(item) = rx.recv().await {
                 match item {
                     Ok(v) => {
-                        let ty = v.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+                        let ty = v
+                            .get("type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         match ty.as_str() {
                             "control_response" => {
                                 handle_control_response(&v, &pending).await;
@@ -111,7 +115,8 @@ impl Query {
                                     // is reaped on teardown instead of leaking. Other MCP
                                     // methods (initialize/tools/list/notifications) are
                                     // fast and stay inline to preserve handshake ordering.
-                                    let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+                                    let method =
+                                        message.get("method").and_then(Value::as_str).unwrap_or("");
                                     if method == "tools/call" {
                                         let transport = transport.clone();
                                         let mcp_servers = mcp_servers.clone();
@@ -127,7 +132,9 @@ impl Query {
                                             };
                                             let mcp_response = match result {
                                                 Ok(val) => val,
-                                                Err(e) => json!({ "jsonrpc": "2.0", "error": { "code": -32603, "message": e.to_string() } }),
+                                                Err(e) => {
+                                                    json!({ "jsonrpc": "2.0", "error": { "code": -32603, "message": e.to_string() } })
+                                                }
                                             };
                                             let reply = json!({
                                                 "type": "control_response",
@@ -148,7 +155,14 @@ impl Query {
                                             }
                                         });
                                     } else {
-                                        write_mcp_reply(&transport, &mcp_servers, &server_name, &message, &req_id).await;
+                                        write_mcp_reply(
+                                            &transport,
+                                            &mcp_servers,
+                                            &server_name,
+                                            &message,
+                                            &req_id,
+                                        )
+                                        .await;
                                     }
                                 } else {
                                     // can_use_tool / hook_callback: best-effort success
@@ -213,7 +227,9 @@ impl Query {
             let guard = self.mcp_servers.lock().await;
             guard.keys().cloned().collect()
         };
-        let caps = SdkCapabilities { ask_user_question: true };
+        let caps = SdkCapabilities {
+            ask_user_question: true,
+        };
         let mut payload = json!({
             "subtype": "initialize",
             "hasPrompt": has_prompt,
@@ -327,7 +343,9 @@ async fn write_mcp_reply(
     let result = mcp::transport::handle_mcp_message(mcp_servers, server_name, message).await;
     let mcp_response = match result {
         Ok(val) => val,
-        Err(e) => json!({ "jsonrpc": "2.0", "error": { "code": -32603, "message": e.to_string() } }),
+        Err(e) => {
+            json!({ "jsonrpc": "2.0", "error": { "code": -32603, "message": e.to_string() } })
+        }
     };
     let reply = json!({
         "type": "control_response",

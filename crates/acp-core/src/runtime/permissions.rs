@@ -50,6 +50,105 @@ pub(super) enum CodeBuddyTerminalPermissionDecision {
     Reject,
 }
 
+/// Backend-neutral command authorization result used by non-ACP runtimes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellPolicyDecision {
+    /// Safe to run without user interaction in the current mode.
+    Allow,
+    /// The host must ask the user.
+    Ask,
+    /// Reject the shell write and guide the model to apply_patch.
+    GuideApplyPatch,
+}
+
+/// Evaluate a shell command against Kodex's Plan/Build/Full Access policy
+/// without constructing an ACP request. The direct Codex app-server and any
+/// future backend use the same shell mutation and apply-patch rules as ACP.
+pub fn evaluate_shell_command_policy(
+    mode_id: &str,
+    workspace_root: &str,
+    command: &str,
+) -> ShellPolicyDecision {
+    let normalized = mode_id.trim().to_ascii_lowercase();
+    let read_only = matches!(normalized.as_str(), "plan" | "readonly" | "read-only");
+    if read_only {
+        return if shell_command_is_plan_read_only(command) {
+            ShellPolicyDecision::Allow
+        } else {
+            ShellPolicyDecision::Ask
+        };
+    }
+    if shell_command_prefers_apply_patch_for_writes(workspace_root, command) {
+        return ShellPolicyDecision::GuideApplyPatch;
+    }
+    if shell_command_directly_mutates_files(command) {
+        ShellPolicyDecision::Ask
+    } else {
+        ShellPolicyDecision::Allow
+    }
+}
+
+/// Backend-neutral permission request projection. ACP and app-server requests
+/// both reduce to this shape before policy evaluation.
+#[derive(Debug, Clone, Copy)]
+pub struct PermissionRequestView<'a> {
+    pub tool_kind: Option<&'a str>,
+    pub title: &'a str,
+    pub raw_input: Option<&'a serde_json::Value>,
+    pub paths: &'a [String],
+}
+
+/// Evaluate command/file permissions without depending on ACP request types.
+/// This is the single policy used by the direct Codex bridge.
+pub fn evaluate_permission_view(
+    mode_id: &str,
+    workspace_root: &str,
+    view: &PermissionRequestView<'_>,
+) -> ShellPolicyDecision {
+    let mut commands = Vec::new();
+    if let Some(raw_input) = view.raw_input {
+        collect_shell_commands(raw_input, &mut commands);
+    }
+    let command_kind = view
+        .tool_kind
+        .is_some_and(|kind| matches!(kind, "execute" | "shell" | "terminal"));
+    if commands.is_empty() && command_kind && !view.title.trim().is_empty() {
+        commands.push(view.title.trim().to_string());
+    }
+    if !commands.is_empty() {
+        let mut worst = ShellPolicyDecision::Allow;
+        for command in &commands {
+            match evaluate_shell_command_policy(mode_id, workspace_root, command) {
+                ShellPolicyDecision::Ask => return ShellPolicyDecision::Ask,
+                ShellPolicyDecision::GuideApplyPatch => {
+                    worst = ShellPolicyDecision::GuideApplyPatch
+                }
+                ShellPolicyDecision::Allow => {}
+            }
+        }
+        return worst;
+    }
+    if !view.paths.is_empty() {
+        let normalized = mode_id.trim().to_ascii_lowercase();
+        if matches!(
+            normalized.as_str(),
+            "plan" | "readonly" | "read-only" | "full-access" | "fullaccess" | "full_access"
+        ) {
+            return ShellPolicyDecision::Ask;
+        }
+        let root = Path::new(workspace_root);
+        return if view.paths.iter().all(|path| {
+            let path = Path::new(path);
+            path.is_absolute() && path.starts_with(root)
+        }) {
+            ShellPolicyDecision::Allow
+        } else {
+            ShellPolicyDecision::Ask
+        };
+    }
+    ShellPolicyDecision::Ask
+}
+
 #[cfg(test)]
 pub(super) fn decide_permission(
     mode: PermissionPolicyMode,
@@ -95,7 +194,7 @@ pub(super) fn decide_permission_with_edit_policy(
 
 const APPLY_PATCH_RETRY_GUIDANCE: &str = "Do not edit ordinary text/source files with shell, Python, Node, redirection, or in-place sed/perl. Use the apply_patch tool (or Edit/MultiEdit/Write when available) and retry this change as a patch. Direct filesystem writes are reserved for formatters, generators, package managers, lockfiles, and binary or media files.";
 
-pub(super) fn apply_patch_retry_guidance() -> &'static str {
+pub fn apply_patch_retry_guidance() -> &'static str {
     APPLY_PATCH_RETRY_GUIDANCE
 }
 

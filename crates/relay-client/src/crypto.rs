@@ -14,9 +14,9 @@ use chacha20poly1305::{
     ChaCha20Poly1305, Key, Nonce,
     aead::{Aead, KeyInit, Payload},
 };
+use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
-use flate2::Compression;
 use hkdf::Hkdf;
 use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
@@ -108,9 +108,7 @@ pub fn decrypt(key: &SessionKey, encrypted: &EncryptedEnvelope) -> Result<Envelo
         return Err(anyhow!("invalid nonce length"));
     }
     let nonce = Nonce::from_slice(&encrypted.nonce);
-    let ciphertext = encrypted
-        .ciphertext_bytes()
-        .map_err(|e| anyhow!("{e}"))?;
+    let ciphertext = encrypted.ciphertext_bytes().map_err(|e| anyhow!("{e}"))?;
     let plaintext = cipher
         .decrypt(
             nonce,
@@ -165,9 +163,11 @@ mod tests {
     fn encrypt_decrypt_roundtrip_recovers_envelope() {
         let key = SessionKey::derive(b"pairing-secret", b"kodex-relay-salt");
         let request_id = Uuid::new_v4();
-        let envelope =
-            Envelope::from_message(Some(request_id), &Message::ControlRequest(ControlRequest::Cancel { request_id }))
-                .unwrap();
+        let envelope = Envelope::from_message(
+            Some(request_id),
+            &Message::ControlRequest(ControlRequest::Cancel { request_id }),
+        )
+        .unwrap();
         let encrypted = encrypt(&key, "dev-phone", &envelope, false).unwrap();
         assert_eq!(encrypted.to_device_id, "dev-phone");
         assert_eq!(encrypted.nonce.len(), NONCE_LEN);
@@ -183,9 +183,11 @@ mod tests {
         // AEAD framing, different ciphertext transport only.
         let key = SessionKey::derive(b"pairing-secret", b"kodex-relay-salt");
         let request_id = Uuid::new_v4();
-        let envelope =
-            Envelope::from_message(Some(request_id), &Message::ControlRequest(ControlRequest::Cancel { request_id }))
-                .unwrap();
+        let envelope = Envelope::from_message(
+            Some(request_id),
+            &Message::ControlRequest(ControlRequest::Cancel { request_id }),
+        )
+        .unwrap();
         let encrypted = encrypt(&key, "dev-phone", &envelope, true).unwrap();
         assert!(encrypted.ciphertext.is_none());
         assert!(encrypted.ciphertext_b64.is_some());

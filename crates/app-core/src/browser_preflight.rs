@@ -928,8 +928,12 @@ mod tests {
             ..BrowserSettings::default()
         };
 
-        let preflight =
-            check_browser_with(&settings, &FakeEnv::new(), Some("http://127.0.0.1:9333"), false);
+        let preflight = check_browser_with(
+            &settings,
+            &FakeEnv::new(),
+            Some("http://127.0.0.1:9333"),
+            false,
+        );
 
         assert!(!preflight.state.is_ready(), "got {:?}", preflight.state);
     }

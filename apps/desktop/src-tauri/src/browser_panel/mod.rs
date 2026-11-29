@@ -20,9 +20,9 @@
 //! endpoint to attach to; the endpoint is published to the app
 //! (`app_core::panel_browser`) once it answers DevTools.
 
+use std::collections::HashMap;
 #[cfg(windows)]
 use std::net::TcpListener;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -269,7 +269,8 @@ pub struct BrowserPanelHost {
     pub(super) page_events: tokio::sync::broadcast::Sender<PageEvent>,
     /// In-flight page evaluations: call id → the caller waiting for the
     /// page's answer (which arrives through `browser_panel_eval_result`).
-    pub(super) eval_results: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>>>,
+    pub(super) eval_results:
+        Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>>>,
 }
 
 impl Default for BrowserPanelHost {
@@ -316,9 +317,9 @@ impl Inner {
     /// Whether `label` is the panel's unused blank page.
     #[cfg(windows)]
     pub(super) fn is_warm(&self, label: &str) -> bool {
-        self.warm.as_ref().is_some_and(|warm| {
-            matches!(warm, Surface::Webview(webview) if webview.label() == label)
-        })
+        self.warm.as_ref().is_some_and(
+            |warm| matches!(warm, Surface::Webview(webview) if webview.label() == label),
+        )
     }
 
     /// Add a paint hold and report whether this is the first one. Only that
@@ -1015,9 +1016,7 @@ pub async fn browser_panel_activate(
 /// Hide the browser without closing anything: the panel is showing something
 /// else, so the page must stop covering it.
 #[tauri::command]
-pub async fn browser_panel_hide(
-    host: tauri::State<'_, BrowserPanelHost>,
-) -> Result<(), String> {
+pub async fn browser_panel_hide(host: tauri::State<'_, BrowserPanelHost>) -> Result<(), String> {
     {
         let mut inner = host.inner.lock().map_err(|_| poisoned())?;
         inner.shown = false;

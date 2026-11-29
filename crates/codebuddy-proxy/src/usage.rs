@@ -124,9 +124,8 @@ impl CliUsage {
             prompt_tokens: self.input_tokens,
             completion_tokens: self.output_tokens,
             total_tokens: self.input_tokens.saturating_add(self.output_tokens),
-            prompt_tokens_details: cache_read.map(|cached_tokens| OaiPromptTokensDetails {
-                cached_tokens,
-            }),
+            prompt_tokens_details: cache_read
+                .map(|cached_tokens| OaiPromptTokensDetails { cached_tokens }),
             cache_read_input_tokens: cache_read,
             cache_creation_input_tokens: cache_write,
         }
@@ -164,16 +163,19 @@ pub fn extract_cli_usage(usage: Option<&Value>) -> Option<CliUsage> {
     let extracted = CliUsage {
         input_tokens: usage_u64_preferred(usage, "input_tokens", "prompt_tokens"),
         output_tokens: usage_u64_preferred(usage, "output_tokens", "completion_tokens"),
-        cache_read_input_tokens: usage_u64_fallbacks(usage, &[
-            "cache_read_input_tokens",
-            "cached_input_tokens",
-            "cache_read_tokens",
-            "cached_tokens",
-        ]),
-        cache_creation_input_tokens: usage_u64_fallbacks(usage, &[
-            "cache_creation_input_tokens",
-            "cache_write_tokens",
-        ]),
+        cache_read_input_tokens: usage_u64_fallbacks(
+            usage,
+            &[
+                "cache_read_input_tokens",
+                "cached_input_tokens",
+                "cache_read_tokens",
+                "cached_tokens",
+            ],
+        ),
+        cache_creation_input_tokens: usage_u64_fallbacks(
+            usage,
+            &["cache_creation_input_tokens", "cache_write_tokens"],
+        ),
     };
     // A usage object whose recognized fields all parse to 0 carries no
     // information (e.g. an early `message_delta` frame before any tokens
@@ -681,8 +683,7 @@ mod tests {
             cache_read_input_tokens: 37_888,
             cache_creation_input_tokens: 1_329,
         };
-        let (reported, next, delta) =
-            resolve_reported_usage(Some(prev), None, Some(last_call));
+        let (reported, next, delta) = resolve_reported_usage(Some(prev), None, Some(last_call));
         // Fallback path passes the per-call usage through unchanged:
         // prompt_tokens is already cache-inclusive (39_217 covers the
         // 37_888 cache-read prefix).

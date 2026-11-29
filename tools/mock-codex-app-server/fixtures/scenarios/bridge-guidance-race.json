@@ -1,0 +1,55 @@
+{
+  "name": "bridge-guidance-race",
+  "description": "Guidance steer arriving after turn completion is ignored without hanging or duplicating terminal state.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}},
+      "send": [{"id": "${request.id}", "result": {"userAgent": "mock-codex-app-server/0.1.0", "codexHome": "/tmp/mock-codex-home", "platformFamily": "unix", "platformOs": "linux"}}]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [{
+        "id": "${request.id}",
+        "result": {
+          "thread": {"id": "thr_race", "sessionId": "thr_race", "preview": "", "ephemeral": false, "modelProvider": "openai", "createdAt": 1730910000, "updatedAt": 1730910000, "status": {"type": "idle"}, "path": "/tmp/mock-codex-home/sessions/thr_race.jsonl", "cwd": "/workspace", "cliVersion": "0.146.0", "source": "appServer", "turns": []},
+          "model": "gpt-5.1-codex", "modelProvider": "openai", "cwd": "/workspace", "approvalPolicy": "untrusted", "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true}, "reasoningEffort": "medium"
+        }
+      }]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [{"id": "${request.id}", "result": {"data": [], "nextCursor": null}}]
+    },
+    {
+      "name": "turn-start",
+      "expect": {"kind": "request", "method": "turn/start", "params": {"threadId": "thr_race"}},
+      "send": [
+        {"id": "${request.id}", "result": {"turn": {"id": "turn_race", "items": [], "itemsView": "full", "status": "inProgress", "error": null, "startedAt": 1730910001, "completedAt": null, "durationMs": null}}},
+        {"method": "turn/started", "params": {"threadId": "thr_race", "turn": {"id": "turn_race", "items": [], "itemsView": "full", "status": "inProgress", "error": null, "startedAt": 1730910001}}},
+        {"method": "item/started", "params": {"threadId": "thr_race", "turnId": "turn_race", "startedAtMs": 1730910001000, "item": {"type": "commandExecution", "id": "cmd-race", "pluginId": null, "scriptPath": null, "command": "printf x > src/main.rs", "cwd": "/workspace", "processId": null, "source": "agent", "status": "inProgress", "commandActions": [], "aggregatedOutput": null, "exitCode": null, "durationMs": null}}},
+        {"method": "item/commandExecution/requestApproval", "id": 41, "params": {"threadId": "thr_race", "turnId": "turn_race", "itemId": "cmd-race", "startedAtMs": 1730910001500, "command": "printf x > src/main.rs", "cwd": "/workspace", "reason": "scripted source write"}}
+      ]
+    },
+    {
+      "name": "decline-and-complete",
+      "expect": {"kind": "response", "id": 41, "result": {"decision": "decline"}},
+      "send": [
+        {"method": "serverRequest/resolved", "params": {"threadId": "thr_race", "requestId": 41}},
+        {"method": "turn/completed", "params": {"threadId": "thr_race", "turn": {"id": "turn_race", "items": [], "itemsView": "full", "status": "completed", "error": null, "startedAt": 1730910001, "completedAt": 1730910003, "durationMs": 2000}}}
+      ]
+    },
+    {
+      "name": "late-steer",
+      "expect": {"kind": "request", "method": "turn/steer", "params": {"threadId": "thr_race", "expectedTurnId": "turn_race"}},
+      "send": [{"id": "${request.id}", "error": {"code": -32600, "message": "turn is no longer active"}}]
+    }
+  ]
+}

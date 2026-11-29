@@ -12,9 +12,9 @@ use anyhow::Result;
 use relay_protocol::{ControlRequest, ControlResponse, Envelope, Message, PairingConfirm};
 use std::sync::{Arc, Mutex};
 
+use crate::RelayTransport;
 use crate::connection::RelayConnection;
 use crate::crypto::SessionKey;
-use crate::RelayTransport;
 
 /// Handles an inbound `ControlRequest`, returning the matching
 /// `ControlResponse` (or an `Error` response on failure).
@@ -29,9 +29,7 @@ pub trait ControlHandler: Clone + Send + 'static {
 /// messages). Returns `None` when the event stream is exhausted; the
 /// driver then continues the inbound loop alone.
 pub trait EventSource: Send {
-    fn next_event(
-        &mut self,
-    ) -> impl std::future::Future<Output = Option<Envelope>> + Send;
+    fn next_event(&mut self) -> impl std::future::Future<Output = Option<Envelope>> + Send;
 }
 
 /// Derives the E2E session key from a `PairingConfirm` received over the
@@ -72,15 +70,11 @@ pub struct RelayDriver<T: RelayTransport, H: ControlHandler, E: EventSource, P: 
     session_sink: Arc<Mutex<Option<(SessionKey, String, bool)>>>,
 }
 
-impl<T: RelayTransport, H: ControlHandler, E: EventSource, P: PairingHandler> RelayDriver<T, H, E, P> {
+impl<T: RelayTransport, H: ControlHandler, E: EventSource, P: PairingHandler>
+    RelayDriver<T, H, E, P>
+{
     pub fn new(conn: RelayConnection<T>, handler: H, events: E, pairing: P) -> Self {
-        Self::new_with_session_sink(
-            conn,
-            handler,
-            events,
-            pairing,
-            Arc::new(Mutex::new(None)),
-        )
+        Self::new_with_session_sink(conn, handler, events, pairing, Arc::new(Mutex::new(None)))
     }
 
     /// Same as [`RelayDriver::new`], but records the most recently installed
@@ -235,9 +229,9 @@ impl<T: RelayTransport, H: ControlHandler, E: EventSource, P: PairingHandler> Re
                 });
                 tracing::debug!(target: "remote_control", "handler detached to blocking thread");
                 let response = loop {
-                    let tick = heartbeat_tick.as_deref_mut().expect(
-                        "ControlRequest arm requires the loop's heartbeat interval",
-                    );
+                    let tick = heartbeat_tick
+                        .as_deref_mut()
+                        .expect("ControlRequest arm requires the loop's heartbeat interval");
                     tokio::select! {
                         joined = &mut handle => {
                             break match joined {
@@ -297,14 +291,17 @@ impl<T: RelayTransport, H: ControlHandler, E: EventSource, P: PairingHandler> Re
                 // `session_key_material` (plus its wire capabilities).
                 // Derive the E2E session key and install it so subsequent
                 // control requests decrypt.
-                let (key, peer_device_id, emit_b64) =
-                    match self.pairing.derive_session_key(confirm).await {
-                        Ok(v) => v,
-                        Err(e) => {
-                            tracing::error!(target: "remote_control", error = %e, "pairing key derivation failed");
-                            return Err(e);
-                        }
-                    };
+                let (key, peer_device_id, emit_b64) = match self
+                    .pairing
+                    .derive_session_key(confirm)
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::error!(target: "remote_control", error = %e, "pairing key derivation failed");
+                        return Err(e);
+                    }
+                };
                 tracing::info!(target: "remote_control", peer = %peer_device_id, emit_b64, "installed session key");
                 self.conn.install_session_key(key, peer_device_id, emit_b64);
                 if let Ok(mut guard) = self.session_sink.lock() {
@@ -455,9 +452,7 @@ mod tests {
     /// randomly among ready branches, so a heartbeat may legitimately race
     /// ahead of the response/event under test — ordering with respect to
     /// heartbeats must not be assumed.
-    async fn recv_non_heartbeat(
-        phone: &mut RelayConnection<ChannelTransport>,
-    ) -> Envelope {
+    async fn recv_non_heartbeat(phone: &mut RelayConnection<ChannelTransport>) -> Envelope {
         loop {
             let env = phone
                 .recv_envelope()
@@ -474,12 +469,8 @@ mod tests {
     #[tokio::test]
     async fn driver_routes_cancel_request_to_handler_and_responds() {
         let (pc_conn, mut phone) = linked_pair();
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let task = tokio::spawn(async move { driver.run().await });
 
@@ -502,12 +493,8 @@ mod tests {
     #[tokio::test]
     async fn driver_routes_stop_tool_request() {
         let (pc_conn, mut phone) = linked_pair();
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let task = tokio::spawn(async move { driver.run().await });
 
@@ -533,9 +520,7 @@ mod tests {
     #[tokio::test]
     async fn driver_pushes_events_to_phone() {
         let (pc_conn, mut phone) = linked_pair();
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
         let event = event_envelope(EventFrame::SessionStatusChanged {
             session_id: "s-1".to_string(),
             status: SessionStatus::Idle,
@@ -563,12 +548,8 @@ mod tests {
         // Ok without panicking. Local state (handler) is untouched.
         let (pc_conn, phone) = linked_pair();
         drop(phone);
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let result = tokio::time::timeout(Duration::from_secs(5), driver.run()).await;
         assert!(result.is_ok(), "driver run completes (does not hang)");
@@ -584,12 +565,8 @@ mod tests {
         pc_conn.install_session_key(key.clone(), "phone".to_string(), false);
         phone.install_session_key(key, "pc".to_string(), false);
 
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let task = tokio::spawn(async move { driver.run().await });
 
@@ -618,12 +595,8 @@ mod tests {
         let key = crate::SessionKey::derive(b"old-secret", b"kodex-relay-salt");
         pc_conn.install_session_key(key, "phone".to_string(), false);
         assert!(pc_conn.has_session_key());
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let mut driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let error_env = Envelope::from_message(
             None,
@@ -663,9 +636,7 @@ mod tests {
 
         let (pc_conn, mut phone) = linked_pair();
         let handler = SleepyHandler;
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let task = tokio::spawn(async move { driver.run().await });
 
@@ -716,12 +687,8 @@ mod tests {
         pc_conn.install_session_key(key.clone(), "phone".to_string(), false);
         phone.install_session_key(key, "pc".to_string(), false);
 
-        let handler = EchoHandler {
-            seen: Vec::new(),
-        };
-        let events = FixedEvents {
-            frames: Vec::new(),
-        };
+        let handler = EchoHandler { seen: Vec::new() };
+        let events = FixedEvents { frames: Vec::new() };
         let driver = RelayDriver::new(pc_conn, handler, events, NoopPairing);
         let task = tokio::spawn(async move { driver.run().await });
 
@@ -741,5 +708,4 @@ mod tests {
         );
         task.abort();
     }
-
 }

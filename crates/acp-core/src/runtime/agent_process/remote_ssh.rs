@@ -1,7 +1,7 @@
-use super::process_lifecycle::trim_line_ending;
 use super::{RemoteAcpTransport, RemoteAgentReady};
 use crate::events::SessionConfig;
 use crate::mapping::append_runtime_event_log;
+use crate::runtime::process::stdio::trim_line_ending;
 use serde_json::json;
 #[cfg(unix)]
 use std::fs;

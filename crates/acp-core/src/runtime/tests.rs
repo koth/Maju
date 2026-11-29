@@ -248,6 +248,7 @@ fn remote_ssh_agent_process_waits_for_forward_and_finishes_after_tcp_close() {
         mcp_servers: Vec::new(),
         harness_endpoint: None,
         agent_preset: None,
+        codex_app_server: None,
     };
     let agent = RemoteSshAgentProcess::from_config(&config).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -628,6 +629,7 @@ fn test_session_config(agent_command: &str) -> SessionConfig {
         mcp_servers: Vec::new(),
         harness_endpoint: None,
         agent_preset: None,
+        codex_app_server: None,
     }
 }
 
@@ -1062,6 +1064,7 @@ fn mock_agent_session_config_with_options(
         mcp_servers: Vec::new(),
         harness_endpoint: None,
         agent_preset: None,
+        codex_app_server: None,
     }
 }
 

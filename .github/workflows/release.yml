@@ -86,11 +86,11 @@ jobs:
           cargo clean --manifest-path codex-acp/Cargo.toml -p openssl -p openssl-sys
           cargo build --manifest-path codex-acp/Cargo.toml --release --target ${{ matrix.rust_target }}
 
-      - name: Build codex-acp Linux sandbox
+      - name: Build Codex Linux sandbox
         run: |
           cargo install codex-linux-sandbox \
             --git https://github.com/openai/codex \
-            --tag rust-v0.130.0 \
+            --tag rust-v0.146.0 \
             --bin codex-linux-sandbox \
             --locked \
             --target ${{ matrix.rust_target }} \
@@ -126,14 +126,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          binary="codex-acp/target/${{ matrix.rust_target }}/release/codex-acp"
-          test -x "${binary}"
-          echo "Dynamic dependencies for ${binary}:"
-          ldd "${binary}" || true
-          if ldd "${binary}" 2>/dev/null | grep -E 'libssl|libcrypto'; then
-            echo "${binary} must not depend on system OpenSSL; remote hosts may not provide the same libssl ABI." >&2
-            exit 1
-          fi
+          for binary in \
+            "codex-acp/target/${{ matrix.rust_target }}/release/codex-acp"; do
+            test -x "${binary}"
+            echo "Dynamic dependencies for ${binary}:"
+            ldd "${binary}" || true
+            if ldd "${binary}" 2>/dev/null | grep -E 'libssl|libcrypto'; then
+              echo "${binary} must not depend on system OpenSSL; remote hosts may not provide the same libssl ABI." >&2
+              exit 1
+            fi
+          done
 
       - name: Package remote agent assets
         shell: bash
@@ -144,7 +146,8 @@ jobs:
           out_dir="dist/remote-agents"
 
           rm -rf "${out_dir}"
-          mkdir -p "${out_dir}/codex-acp/bin" "${out_dir}/kodex-claude/bin" dist
+          mkdir -p "${out_dir}/codex-acp/bin" \
+            "${out_dir}/codex-acp/codex-resources" "${out_dir}/kodex-claude/bin" dist
 
           codex_binary="codex-acp/target/${rust_target}/release/codex-acp"
           claude_binary="kodex-claude/bin/claude-agent-acp"
@@ -153,7 +156,8 @@ jobs:
 
           cp "${codex_binary}" "${out_dir}/codex-acp/bin/codex-acp"
           cp "${claude_binary}" "${out_dir}/kodex-claude/bin/claude-agent-acp"
-          chmod +x "${out_dir}/codex-acp/bin/codex-acp" "${out_dir}/kodex-claude/bin/claude-agent-acp"
+          chmod +x "${out_dir}/codex-acp/bin/codex-acp" \
+            "${out_dir}/kodex-claude/bin/claude-agent-acp"
 
           sandbox_binary="dist/codex-sandbox-${suffix}/bin/codex-linux-sandbox"
           test -x "${sandbox_binary}"
@@ -246,7 +250,7 @@ jobs:
         run: |
           node -e 'const expected = process.env.KODEX_EXPECTED_PLATFORM + "-" + process.env.KODEX_EXPECTED_ARCH; const actual = process.platform + "-" + process.arch; if (actual !== expected) { console.error("Runner architecture mismatch: expected " + expected + ", got " + actual); process.exit(1); } console.log("Runner architecture: " + actual);'
 
-      - name: Build bundled agents
+      - name: Build bundled legacy agents
         env:
           KODEX_EXPECTED_PLATFORM: ${{ matrix.node_platform }}
           KODEX_EXPECTED_ARCH: ${{ matrix.node_arch }}
@@ -255,6 +259,11 @@ jobs:
           npm --prefix apps/desktop/ui run claude:binary
           cargo build --manifest-path codex-acp/Cargo.toml --release --target ${{ matrix.target }}
           npm --prefix apps/desktop/ui run codex:stage
+
+      - name: Verify npm Codex
+        run: |
+          npm view @openai/codex@0.168.0 version
+          node scripts/codex-app-server/npm-smoke.mjs
 
       - name: Build and upload Tauri release
         uses: tauri-apps/tauri-action@v0

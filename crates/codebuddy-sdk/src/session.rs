@@ -1,8 +1,3 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
-use serde_json::Value;
-use tokio::sync::{Mutex, mpsc};
 use crate::error::{SdkError, SdkResult};
 use crate::mcp::server::SdkMcpServer;
 use crate::options::SessionOptions;
@@ -10,6 +5,11 @@ use crate::protocol::messages::Message;
 use crate::query::Query;
 use crate::transport::SubprocessTransport;
 use crate::{binary, mcp};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{Mutex, mpsc};
 /// A v2-style interactive session over a CodeBuddy CLI subprocess.
 pub struct Session {
     transport: Arc<SubprocessTransport>,
@@ -63,7 +63,9 @@ impl Session {
                 None => Ok(None),
             }
         } else {
-            Err(SdkError::Protocol("stream() called before connect()".into()))
+            Err(SdkError::Protocol(
+                "stream() called before connect()".into(),
+            ))
         }
     }
     pub async fn interrupt(&self) -> SdkResult<()> {

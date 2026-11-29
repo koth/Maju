@@ -89,7 +89,12 @@ impl WireDoc {
     /// `ax` is the result of `Accessibility.getFullAXTree`, `dom` the result
     /// of `DOM.getDocument { pierce: true }`, and `page` the object returned
     /// by the readiness probe (`{ title, url, readyState }`).
-    pub fn from_cdp(document_key: impl Into<String>, ax: &Value, dom: &Value, page: &Value) -> Self {
+    pub fn from_cdp(
+        document_key: impl Into<String>,
+        ax: &Value,
+        dom: &Value,
+        page: &Value,
+    ) -> Self {
         let mut doc = WireDoc {
             document_key: document_key.into(),
             title: page
@@ -170,7 +175,9 @@ impl WireDoc {
         // Pass 3: DOM metadata keyed by backend node id.
         let dom_nodes = dom_metadata(dom);
         for node in &mut doc.nodes {
-            let Some(backend) = node.backend_id else { continue };
+            let Some(backend) = node.backend_id else {
+                continue;
+            };
             let Some(meta) = dom_nodes.get(&backend) else {
                 continue;
             };
@@ -238,7 +245,10 @@ fn parse_node(node: &Value) -> WireNode {
             .and_then(Value::as_str)
             .filter(|description| !description.is_empty())
             .map(str::to_string),
-        ignored: node.get("ignored").and_then(Value::as_bool).unwrap_or(false),
+        ignored: node
+            .get("ignored")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         parent: None,
         children: Vec::new(),
         states: Vec::new(),
@@ -453,7 +463,10 @@ mod tests {
         let button = &doc.nodes[2];
         assert_eq!(button.tag.as_deref(), Some("button"));
         assert_eq!(button.class.as_deref(), Some("btn  primary"));
-        assert!(button.clickable, "a <button> is clickable even without onclick");
+        assert!(
+            button.clickable,
+            "a <button> is clickable even without onclick"
+        );
     }
 
     #[test]

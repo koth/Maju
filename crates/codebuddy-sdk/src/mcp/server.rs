@@ -1,10 +1,10 @@
+use crate::error::SdkError;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use crate::error::SdkError;
 /// Tool-call result content (matches MCP `CallToolResult.content`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -14,7 +14,10 @@ pub enum SdkMcpToolContent {
 }
 impl SdkMcpToolContent {
     pub fn text(s: impl Into<String>) -> Self {
-        Self::Text { r#type: "text".to_string(), text: s.into() }
+        Self::Text {
+            r#type: "text".to_string(),
+            text: s.into(),
+        }
     }
 }
 /// Result returned by an MCP tool handler.
@@ -26,10 +29,16 @@ pub struct SdkMcpToolResult {
 }
 impl SdkMcpToolResult {
     pub fn text(s: impl Into<String>) -> Self {
-        Self { content: vec![SdkMcpToolContent::text(s)], is_error: None }
+        Self {
+            content: vec![SdkMcpToolContent::text(s)],
+            is_error: None,
+        }
     }
     pub fn error(s: impl Into<String>) -> Self {
-        Self { content: vec![SdkMcpToolContent::text(s)], is_error: Some(true) }
+        Self {
+            content: vec![SdkMcpToolContent::text(s)],
+            is_error: Some(true),
+        }
     }
 }
 /// Future returned by an MCP tool handler.
@@ -43,8 +52,7 @@ pub type SdkMcpHandlerFuture =
 /// the real result can be fed back as plain text next turn). A sync handler
 /// would force the CLI to record a (spurious) result immediately and continue
 /// the loop. See `codebuddy_proxy::prompt_builder::build_proxy_tools`.
-pub type SdkMcpHandler =
-    Arc<dyn Fn(Value) -> SdkMcpHandlerFuture + Send + Sync + 'static>;
+pub type SdkMcpHandler = Arc<dyn Fn(Value) -> SdkMcpHandlerFuture + Send + Sync + 'static>;
 /// A single tool registered on an SDK MCP server.
 #[derive(Clone)]
 pub struct SdkMcpTool {
@@ -63,7 +71,11 @@ pub struct SdkMcpServer {
 }
 impl SdkMcpServer {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), version: "1.0.0".to_string(), tools: Vec::new() }
+        Self {
+            name: name.into(),
+            version: "1.0.0".to_string(),
+            tools: Vec::new(),
+        }
     }
     pub fn with_tool(mut self, tool: SdkMcpTool) -> Self {
         self.tools.push(tool);
@@ -102,20 +114,30 @@ impl SdkMcpServer {
                     "serverInfo": { "name": self.name, "version": self.version },
                     "capabilities": { "tools": {} },
                 });
-                if is_notification { Ok(None) } else { Ok(Some(result)) }
+                if is_notification {
+                    Ok(None)
+                } else {
+                    Ok(Some(result))
+                }
             }
             "notifications/initialized" | "notifications/cancelled" => Ok(None),
             "tools/list" => {
                 let tools: Vec<Value> = self
                     .tools
                     .iter()
-                    .map(|t| json!({
-                        "name": t.name,
-                        "description": t.description,
-                        "inputSchema": t.input_schema,
-                    }))
+                    .map(|t| {
+                        json!({
+                            "name": t.name,
+                            "description": t.description,
+                            "inputSchema": t.input_schema,
+                        })
+                    })
                     .collect();
-                if is_notification { Ok(None) } else { Ok(Some(json!({ "tools": tools }))) }
+                if is_notification {
+                    Ok(None)
+                } else {
+                    Ok(Some(json!({ "tools": tools })))
+                }
             }
             "tools/call" => {
                 let name = msg
@@ -133,13 +155,24 @@ impl SdkMcpServer {
                         Ok(result) => serde_json::to_value(result)?,
                         Err(err) => serde_json::to_value(SdkMcpToolResult::error(err.to_string()))?,
                     },
-                    None => serde_json::to_value(SdkMcpToolResult::error(format!("tool not found: {name}")))?,
+                    None => serde_json::to_value(SdkMcpToolResult::error(format!(
+                        "tool not found: {name}"
+                    )))?,
                 };
-                if is_notification { Ok(None) } else { Ok(Some(value)) }
+                if is_notification {
+                    Ok(None)
+                } else {
+                    Ok(Some(value))
+                }
             }
             _ => {
-                let err = json!({ "code": -32601, "message": format!("Method not found: {method}") });
-                if is_notification { Ok(None) } else { Ok(Some(err)) }
+                let err =
+                    json!({ "code": -32601, "message": format!("Method not found: {method}") });
+                if is_notification {
+                    Ok(None)
+                } else {
+                    Ok(Some(err))
+                }
             }
         }
     }
@@ -156,13 +189,19 @@ mod tests {
             name: "echo".to_string(),
             description: "echo input".to_string(),
             input_schema: json!({ "type": "object", "properties": { "x": { "type": "string" } } }),
-            handler: Arc::new(|input| Box::pin(async move { Ok(SdkMcpToolResult::text(format!("got:{input}"))) })),
+            handler: Arc::new(|input| {
+                Box::pin(async move { Ok(SdkMcpToolResult::text(format!("got:{input}"))) })
+            }),
         }
     }
     #[tokio::test]
     async fn tools_list_returns_tool_table() {
         let s = SdkMcpServer::new("t").with_tool(echo_tool());
-        let resp = s.handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.unwrap().unwrap();
+        let resp = s
+            .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .await
+            .unwrap()
+            .unwrap();
         let arr = resp.get("tools").and_then(Value::as_array).unwrap();
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["name"], "echo");
@@ -204,7 +243,11 @@ mod tests {
     #[tokio::test]
     async fn initialize_returns_server_info() {
         let s = SdkMcpServer::new("svc").with_version("9.9");
-        let resp = s.handle_message(&json!({ "jsonrpc": "2.0", "id": 7, "method": "initialize" })).await.unwrap().unwrap();
+        let resp = s
+            .handle_message(&json!({ "jsonrpc": "2.0", "id": 7, "method": "initialize" }))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(resp["serverInfo"]["name"], "svc");
         assert_eq!(resp["serverInfo"]["version"], "9.9");
     }

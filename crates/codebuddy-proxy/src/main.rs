@@ -30,7 +30,12 @@ fn main() -> anyhow::Result<()> {
             .unwrap_or(600);
         let debug: bool = std::env::var("CODEBUDDY_DEBUG")
             .ok()
-            .map(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .map(|s| {
+                matches!(
+                    s.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
             .unwrap_or(false);
         let cwd = std::env::current_dir().ok();
         // Standalone binary: forward the upstream CodeBuddy API key +
@@ -38,7 +43,8 @@ fn main() -> anyhow::Result<()> {
         // subprocess, mirroring the legacy TS proxy's `env` forwarding.
         // Without `CODEBUDDY_API_KEY` the headless CLI cannot authenticate
         // and `initialize` hangs until the 60s control timeout.
-        let mut cli_env: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        let mut cli_env: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
         if let Ok(v) = std::env::var("CODEBUDDY_API_KEY") {
             if !v.trim().is_empty() {
                 cli_env.insert("CODEBUDDY_API_KEY".to_string(), v);

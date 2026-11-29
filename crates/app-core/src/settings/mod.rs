@@ -4,14 +4,19 @@ mod lsp;
 mod remote;
 
 pub use agent_cli::{
-    DSH_NPM_PACKAGE, agent_env_for_command, agent_id_for_label, agent_label_for_command,
-    agent_label_for_id, command_for_agent, command_for_agent_label,
-    command_for_agent_label_with_paths, command_for_agent_with_paths, default_agent_for_new_work,
-    detect_agent, detect_agent_with_paths, dsh_version_info, ensure_agent_ready_for_command,
-    is_claude_agent_acp_command, is_codex_acp_command, is_deepseek_harness_agent,
-    is_deepseek_harness_command, remote_agent_env_for_command, remote_codex_home,
-    remote_codex_proxy_config, remote_linux_command_for_agent,
-    remote_linux_command_for_agent_label, resolve_agent_command_with_settings, search_paths,
+    CODEX_BACKEND_ENV, CODEX_NPM_PACKAGE, DSH_NPM_PACKAGE, agent_env_for_command,
+    agent_id_for_label, agent_label_for_command, agent_label_for_id,
+    codex_app_server_config_for_agent, codex_app_server_config_for_launch,
+    codex_app_server_config_for_local_launch, codex_app_server_config_for_remote_launch,
+    codex_app_server_enabled_for_agent, codex_binary_in_npm_prefix, codex_npm_binary_path,
+    codex_on_path, command_for_agent, command_for_agent_label, command_for_agent_label_with_paths,
+    command_for_agent_with_paths, default_agent_for_new_work, detect_agent,
+    detect_agent_with_paths, dsh_version_info, ensure_agent_ready_for_command,
+    install_codex_from_npm, is_builtin_codex_command, is_claude_agent_acp_command,
+    is_codex_acp_command, is_deepseek_harness_agent, is_deepseek_harness_command,
+    remote_agent_env_for_command, remote_codex_home, remote_codex_proxy_config,
+    remote_linux_command_for_agent, remote_linux_command_for_agent_label,
+    resolve_agent_command_with_settings, search_paths,
 };
 
 use agent_cli::{agent_statuses, binary_name};
@@ -1587,6 +1592,12 @@ pub fn codex_acp_binary_path(paths: &AppPaths) -> PathBuf {
     codex_acp_bin_dir(paths).join(binary_name("codex-acp"))
 }
 
+/// Codex CLI used by the gated app-server backend. Resolve the npm global
+/// install; never use the legacy bundled `resources/codex` directory.
+pub fn codex_binary_path(_paths: &AppPaths) -> PathBuf {
+    agent_cli::codex_npm_binary_path().unwrap_or_else(|| PathBuf::from(binary_name("codex")))
+}
+
 /// Build the dsh `settings.yaml` document from Kodex's configured BYOK
 /// provider catalog. One `llm-pi-ai` route per source provider that has a
 /// key; `agent-default-model` picks the currently selected provider/model.
@@ -2621,6 +2632,52 @@ pub fn refresh_codex_acp_config_for_launch(paths: &AppPaths) -> Result<()> {
         }
     }
 }
+/// Remove Codex config keys that newer Codex releases ignore. They are kept
+/// nowhere else: output limits come from the model catalog, and provider
+/// credentials come from `env_key` + the process environment.
+fn strip_deprecated_codex_config(paths: &AppPaths, doc: &mut DocumentMut) {
+    doc.remove("model_max_output_tokens");
+    doc.remove("preferred_auth_method");
+    if let Some(providers) = doc
+        .get_mut("model_providers")
+        .and_then(|item| item.as_table_mut())
+    {
+        for (name, provider) in providers.iter_mut() {
+            if let Some(table) = provider.as_table_mut()
+                && let Some(key) = table
+                    .remove("api_key")
+                    .and_then(|item| item.as_str().map(str::to_string))
+            {
+                save_codex_provider_key_file(paths, name.get(), &key);
+            }
+        }
+    }
+}
+
+fn codex_config_string(config_path: &Path, doc: &mut DocumentMut) -> String {
+    let root = config_path
+        .parent()
+        .map(AppPaths::from_root)
+        .unwrap_or_else(|| AppPaths::from_root(config_path));
+    strip_deprecated_codex_config(&root, doc);
+    doc.to_string()
+}
+
+/// Point config.toml at `model_value` and materialize the provider table it
+/// needs before a live session switches models.
+pub(crate) fn prepare_codex_config_for_model(paths: &AppPaths, model_value: &str) -> Result<()> {
+    let path = codex_config_path(paths);
+    paths.ensure_root()?;
+    let mut doc = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|content| content.parse::<DocumentMut>().ok())
+        .unwrap_or_else(DocumentMut::new);
+    doc["model"] = value(model_value);
+    std::fs::write(&path, doc.to_string())
+        .with_context(|| format!("failed to write Codex config {}", path.display()))?;
+    write_codex_byok_channel_config(paths)
+}
+
 fn write_codex_byok_channel_config(paths: &AppPaths) -> Result<()> {
     paths.ensure_root()?;
     let path = codex_config_path(paths);
@@ -2659,7 +2716,7 @@ fn write_codex_byok_channel_config(paths: &AppPaths) -> Result<()> {
     let active_upstream_model = byok_upstream_model_for_model_with_hint(&active_model_slug, None);
     let active_provider_key =
         byok_source_secret(paths, AgentProviderFamily::Codex, &active_model_provider);
-    let runtime_provider = BYOK_PROVIDER_ID;
+    let runtime_provider = codex_runtime_provider_for_source(paths, &active_model_provider);
     doc["model"] = value(active_model_slug.as_str());
     doc["model_provider"] = value(runtime_provider);
     doc["preferred_auth_method"] = value(CODEX_AUTH_METHOD_API_KEY);
@@ -2697,12 +2754,10 @@ fn write_codex_byok_channel_config(paths: &AppPaths) -> Result<()> {
     }
     acp_core::ensure_codex_api_proxy(BYOK_PROVIDER_ID, "byok");
     write_codex_byok_provider_table(&mut doc);
-    if !is_custom_provider_id(&active_model_provider) {
-        if let Some(key) = active_provider_key {
-            write_codex_provider_table(&mut doc, &active_model_provider, &key);
-        }
+    if let Some(key) = active_provider_key {
+        write_codex_provider_table_for_paths(&mut doc, paths, &active_model_provider, &key);
     }
-    std::fs::write(&path, doc.to_string())
+    std::fs::write(&path, codex_config_string(&path, &mut doc))
         .with_context(|| format!("failed to write Codex config {}", path.display()))?;
     write_codex_acp_model_catalog(paths, BYOK_PROVIDER_ID)?;
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
@@ -2751,14 +2806,12 @@ pub fn write_codex_acp_provider_config(
         )
     };
     let default_model = default_model_entry.slug.clone();
-    let active_provider = codex_channel_provider_for_source(&provider);
-    let config_model = if active_provider == BYOK_PROVIDER_ID {
-        byok_encoded_model_slug(&default_model, &default_model_provider)
-    } else {
-        default_model.clone()
-    };
-    doc["model"] = value(config_model.as_str());
-    doc["model_provider"] = value(active_provider);
+    let active_provider = codex_runtime_provider_for_source(paths, &default_model_provider);
+    doc["model"] = value(byok_encoded_model_slug(
+        &default_model,
+        &default_model_provider,
+    ));
+    doc["model_provider"] = value(&active_provider);
     doc["preferred_auth_method"] = value(CODEX_AUTH_METHOD_API_KEY);
     let default_entry =
         lookup_model_attributes_for_active(paths, &default_model, &default_model_provider);
@@ -2777,16 +2830,15 @@ pub fn write_codex_acp_provider_config(
             .to_string_lossy()
             .to_string(),
     );
-    if !is_custom_provider_id(&provider) {
-        write_codex_provider_table(&mut doc, &provider, key);
-    }
-    if active_provider == BYOK_PROVIDER_ID {
-        write_codex_byok_provider_table(&mut doc);
-    }
+    write_codex_provider_table_for_paths(&mut doc, paths, &provider, key);
+    write_codex_byok_provider_table(&mut doc);
 
-    std::fs::write(&path, doc.to_string())
+    std::fs::write(&path, codex_config_string(&path, &mut doc))
         .with_context(|| format!("failed to write Codex config {}", path.display()))?;
-    write_codex_acp_model_catalog(paths, catalog_provider_for_active_provider(active_provider))?;
+    write_codex_acp_model_catalog(
+        paths,
+        catalog_provider_for_active_provider(&active_provider),
+    )?;
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
     Ok(())
 }
@@ -2819,7 +2871,7 @@ fn save_codex_byok_source_secret(paths: &AppPaths, provider: &str, api_key: &str
         .and_then(|provider| normalize_codex_provider(provider).ok())
         .unwrap_or_else(|| BYOK_PROVIDER_ID.to_string());
 
-    write_codex_provider_table(&mut doc, &provider, key);
+    write_codex_provider_table_for_paths(&mut doc, paths, &provider, key);
     write_codex_byok_provider_table(&mut doc);
 
     if active_provider == BYOK_PROVIDER_ID || codex_is_byok_source(&active_provider) {
@@ -2869,7 +2921,7 @@ fn save_codex_byok_source_secret(paths: &AppPaths, provider: &str, api_key: &str
         }
     }
 
-    std::fs::write(&path, doc.to_string())
+    std::fs::write(&path, codex_config_string(&path, &mut doc))
         .with_context(|| format!("failed to write Codex config {}", path.display()))?;
     if active_provider == BYOK_PROVIDER_ID || codex_is_byok_source(&active_provider) {
         write_codex_acp_model_catalog(paths, BYOK_PROVIDER_ID)?;
@@ -2878,13 +2930,32 @@ fn save_codex_byok_source_secret(paths: &AppPaths, provider: &str, api_key: &str
     Ok(())
 }
 
-fn codex_channel_provider_for_source(provider: &str) -> &'static str {
-    match provider {
-        CODEX_DEFAULT_PROVIDER_ID => CODEX_DEFAULT_PROVIDER_ID,
-        BYOK_PROVIDER_ID => BYOK_PROVIDER_ID,
-        provider if codex_is_byok_source(provider) => BYOK_PROVIDER_ID,
-        _ => BYOK_PROVIDER_ID,
+/// A native Responses custom provider needs no protocol adaptation. Give it
+/// its own Codex provider id so switching between it and a proxy-backed BYOK
+/// model also switches the upstream connection.
+fn codex_runtime_provider_for_source(paths: &AppPaths, source_provider: &str) -> String {
+    if codex_direct_responses_base_url(paths, source_provider).is_some() {
+        source_provider.to_string()
+    } else {
+        BYOK_PROVIDER_ID.to_string()
     }
+}
+
+fn codex_direct_responses_base_url(paths: &AppPaths, provider: &str) -> Option<String> {
+    if !is_custom_provider_id(provider) {
+        return None;
+    }
+    let entry = custom_provider_entry(paths, provider)?;
+    if entry.protocol != Some(CustomProviderProtocol::Responses) {
+        return None;
+    }
+    let endpoint = entry.base_url?.trim().trim_end_matches('/').to_string();
+    (!endpoint.is_empty()).then(|| {
+        endpoint
+            .strip_suffix("/responses")
+            .unwrap_or(&endpoint)
+            .to_string()
+    })
 }
 
 fn catalog_provider_for_active_provider(provider: &str) -> &str {
@@ -3029,9 +3100,15 @@ fn codex_provider_keys(paths: &AppPaths) -> Vec<(String, String)> {
     providers
         .into_iter()
         .filter_map(|provider| {
-            byok_source_secret(paths, AgentProviderFamily::Codex, &provider)
+            let key = byok_source_secret(paths, AgentProviderFamily::Codex, &provider)
                 .filter(|key| !key.trim().is_empty())
-                .map(|key| (env_key_for_provider(&provider).to_string(), key))
+                .or_else(|| {
+                    // The proxy wrapper itself is authenticated by Codex with
+                    // a fixed placeholder; its upstream credential comes from
+                    // the source-provider env vars above.
+                    (provider == BYOK_PROVIDER_ID).then(|| BYOK_PROVIDER_ID.to_string())
+                })?;
+            Some((env_key_for_provider(&provider).to_string(), key))
         })
         .collect()
 }
@@ -3183,18 +3260,75 @@ fn codex_active_provider_key(path: &Path) -> Option<(String, String)> {
     codex_provider_key(path, &provider).map(|key| (env_key, key))
 }
 
+fn codex_provider_keys_file(paths: &AppPaths) -> std::path::PathBuf {
+    paths.root().join("provider-keys.json")
+}
+
+/// Native Responses providers use `requires_openai_auth`, so Codex reads the
+/// credential from `$CODEX_HOME/auth.json` instead of an env var.
+fn write_codex_openai_auth(paths: &AppPaths, api_key: &str) -> anyhow::Result<()> {
+    paths.ensure_root()?;
+    let path = paths.root().join("auth.json");
+    let mut auth = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|content| {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&content).ok()
+        })
+        .unwrap_or_default();
+    auth.insert(
+        "auth_mode".to_string(),
+        serde_json::Value::String("apikey".to_string()),
+    );
+    auth.insert(
+        "OPENAI_API_KEY".to_string(),
+        serde_json::Value::String(api_key.to_string()),
+    );
+    std::fs::write(path, serde_json::to_string_pretty(&auth)?)
+        .context("failed to write Codex auth.json")
+}
+
+fn save_codex_provider_key_file(paths: &AppPaths, provider: &str, api_key: &str) {
+    let path = codex_provider_keys_file(paths);
+    let mut keys = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|content| {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&content).ok()
+        })
+        .unwrap_or_default();
+    keys.insert(
+        provider.to_string(),
+        serde_json::Value::String(api_key.to_string()),
+    );
+    let _ = paths.ensure_root();
+    if let Ok(content) = serde_json::to_string_pretty(&keys) {
+        let _ = std::fs::write(path, content);
+    }
+}
+
+fn load_codex_provider_key_file(paths: &AppPaths, provider: &str) -> Option<String> {
+    let content = std::fs::read_to_string(codex_provider_keys_file(paths)).ok()?;
+    let keys: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&content).ok()?;
+    keys.get(provider)
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+}
+
 fn codex_provider_key(path: &Path, provider: &str) -> Option<String> {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return None;
-    };
-    let Ok(doc) = content.parse::<DocumentMut>() else {
-        return None;
-    };
-    doc.get("model_providers")
-        .and_then(|item| item.get(&provider))
-        .and_then(|item| item.get("api_key"))
-        .and_then(|item| item.as_str())
-        .map(|key| key.to_string())
+    let from_config = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|content| content.parse::<DocumentMut>().ok())
+        .and_then(|doc| {
+            doc.get("model_providers")
+                .and_then(|item| item.get(&provider))
+                .and_then(|item| item.get("api_key"))
+                .and_then(|item| item.as_str())
+                .map(str::to_string)
+        });
+    from_config.or_else(|| {
+        path.parent()
+            .map(|root| load_codex_provider_key_file(&AppPaths::from_root(root), provider))
+            .flatten()
+    })
 }
 
 fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
@@ -3221,11 +3355,6 @@ fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
     if provider == BYOK_PROVIDER_ID || codex_is_byok_source(&provider) {
         let mut changed = repaired_provider;
         let source_provider_hint = codex_is_byok_source(&provider).then_some(provider.as_str());
-        let runtime_provider = BYOK_PROVIDER_ID;
-        if doc.get("model_provider").and_then(|item| item.as_str()) != Some(runtime_provider) {
-            doc["model_provider"] = value(runtime_provider);
-            changed = true;
-        }
         write_codex_byok_provider_table(&mut doc);
         let active_model = doc
             .get("model")
@@ -3245,9 +3374,20 @@ fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
         }
         let active_model_provider =
             byok_source_provider_for_model_with_hint(&active_model_slug, source_provider_hint);
-        let base_url = base_url_for_provider(runtime_provider);
-        if !provider_field_eq(&doc, runtime_provider, "base_url", &base_url) {
-            doc["model_providers"][runtime_provider]["base_url"] = value(base_url);
+        let runtime_provider = paths_for_repair
+            .as_ref()
+            .map(|paths| codex_runtime_provider_for_source(paths, &active_model_provider))
+            .unwrap_or_else(|| BYOK_PROVIDER_ID.to_string());
+        if doc.get("model_provider").and_then(|item| item.as_str()) != Some(&runtime_provider) {
+            doc["model_provider"] = value(&runtime_provider);
+            changed = true;
+        }
+        let base_url = paths_for_repair
+            .as_ref()
+            .and_then(|paths| codex_direct_responses_base_url(paths, &active_model_provider))
+            .unwrap_or_else(|| base_url_for_provider(&runtime_provider));
+        if !provider_field_eq(&doc, &runtime_provider, "base_url", &base_url) {
+            doc["model_providers"][runtime_provider.as_str()]["base_url"] = value(base_url);
             changed = true;
         }
         if doc.get("preferred_auth_method").is_none() {
@@ -3310,7 +3450,7 @@ fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
             );
         }
         if changed {
-            std::fs::write(path, doc.to_string())
+            std::fs::write(path, codex_config_string(&path, &mut doc))
                 .with_context(|| format!("failed to write Codex config {}", path.display()))?;
         }
         return Ok(());
@@ -3335,7 +3475,12 @@ fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
         .and_then(|item| item.as_table())
         .is_some();
     if !provider_is_table {
-        write_codex_provider_table(&mut doc, &provider, &api_key);
+        if let Some(paths) = path.parent().map(AppPaths::from_root) {
+            write_codex_provider_table_for_paths(&mut doc, &paths, &provider, &api_key);
+        } else {
+            let proxy_base_url = acp_core::ensure_codex_api_proxy(&provider, &api_key);
+            doc["model_providers"][provider.as_str()]["base_url"] = value(proxy_base_url);
+        }
         changed = true;
     } else {
         if !provider_field_eq(&doc, &provider, "name", provider_name(&provider)) {
@@ -3421,11 +3566,16 @@ fn ensure_codex_acp_env_key(path: &Path) -> Result<()> {
         return Ok(());
     }
 
-    std::fs::write(path, doc.to_string())
+    std::fs::write(path, codex_config_string(&path, &mut doc))
         .with_context(|| format!("failed to write Codex config {}", path.display()))
 }
 
-fn write_codex_provider_table(doc: &mut DocumentMut, provider: &str, api_key: &str) {
+fn write_codex_provider_table_for_paths(
+    doc: &mut DocumentMut,
+    paths: &AppPaths,
+    provider: &str,
+    api_key: &str,
+) {
     if doc
         .get("model_providers")
         .and_then(|item| item.as_table())
@@ -3441,11 +3591,31 @@ fn write_codex_provider_table(doc: &mut DocumentMut, provider: &str, api_key: &s
         .get_mut(provider)
         .and_then(|item| item.as_table_mut())
         .expect("provider should be a table");
-    provider_table.insert("name", value(provider_name(&provider)));
-    provider_table.insert("base_url", value(base_url_for_provider(provider)));
-    provider_table.insert("wire_api", value(wire_api_for_provider(&provider)));
-    provider_table.insert("env_key", value(env_key_for_provider(&provider)));
-    provider_table.insert("api_key", value(api_key));
+    provider_table.insert("name", value(provider_label_for_paths(paths, provider)));
+    let direct_responses = codex_direct_responses_base_url(paths, provider);
+    let base_url = direct_responses
+        .clone()
+        .unwrap_or_else(|| base_url_for_provider(provider));
+    provider_table.insert("base_url", value(base_url));
+    provider_table.insert("wire_api", value(wire_api_for_provider(provider)));
+    if direct_responses.is_some() {
+        // Native Responses gateways authenticate through Codex's OpenAI auth
+        // store. Explicitly disable WebSockets: CCH closes the stream before
+        // response.completed, leaving the turn stuck in reconnect loops.
+        provider_table.insert("requires_openai_auth", value(true));
+        provider_table.insert("supports_websockets", value(false));
+        if !api_key.trim().is_empty() {
+            let _ = write_codex_openai_auth(paths, api_key);
+        }
+    } else {
+        provider_table.insert("env_key", value(env_key_for_provider(provider)));
+    }
+    // Codex 0.168 ignores `api_key`; its credential comes from `env_key` plus
+    // the process environment. Keep Kodex's copy out of Codex config so newer
+    // Codex releases do not warn about a key they no longer read.
+    if !api_key.trim().is_empty() {
+        save_codex_provider_key_file(paths, provider, api_key);
+    }
 }
 
 fn write_codex_byok_provider_table(doc: &mut DocumentMut) {
@@ -3468,7 +3638,6 @@ fn write_codex_byok_provider_table(doc: &mut DocumentMut) {
     provider_table.insert("base_url", value(base_url_for_provider(BYOK_PROVIDER_ID)));
     provider_table.insert("wire_api", value(wire_api_for_provider(BYOK_PROVIDER_ID)));
     provider_table.insert("env_key", value(BYOK_API_KEY_ENV));
-    provider_table.insert("api_key", value("byok"));
 }
 
 fn clear_codex_provider_config(paths: &AppPaths, provider: &str) -> Result<()> {
@@ -3527,7 +3696,7 @@ fn clear_codex_provider_config(paths: &AppPaths, provider: &str) -> Result<()> {
     }
 
     if changed {
-        std::fs::write(&path, doc.to_string())
+        std::fs::write(&path, codex_config_string(&path, &mut doc))
             .with_context(|| format!("failed to write Codex config {}", path.display()))?;
     }
     Ok(())
@@ -3698,21 +3867,90 @@ fn write_codex_acp_model_catalog(paths: &AppPaths, provider: &str) -> Result<()>
 
 fn codex_acp_model_catalog_content(paths: &AppPaths, provider: &str) -> Result<String> {
     let catalog_models = catalog_models_for_provider_with_paths(paths, provider);
-    let encode_provider_models = provider == BYOK_PROVIDER_ID;
-    let models = catalog_models
-        .iter()
-        .enumerate()
-        .map(|(priority, (entry, source_provider))| {
-            let source_provider_label = provider_label_for_paths(paths, source_provider);
-            codex_acp_model_catalog_entry(
+    // The direct app-server always receives the provider-qualified BYOK slug,
+    // regardless of which provider triggered this catalog write. Always emit
+    // that form as the primary entry; the bare alias below covers legacy/acp
+    // callers that still send a bare slug.
+    let encode_provider_models = true;
+    let mut bare_slug_counts = std::collections::HashMap::<&str, usize>::new();
+    for (entry, _) in &catalog_models {
+        *bare_slug_counts.entry(entry.slug.as_str()).or_default() += 1;
+    }
+    let mut models = Vec::new();
+    for (priority, (entry, source_provider)) in catalog_models.iter().enumerate() {
+        let source_provider_label = provider_label_for_paths(paths, source_provider);
+        let primary = codex_acp_model_catalog_entry(
+            entry,
+            source_provider,
+            &source_provider_label,
+            priority,
+            encode_provider_models,
+        );
+        let primary_slug = primary["slug"].as_str().unwrap_or_default().to_string();
+        models.push(primary);
+        // The direct app-server receives the bare upstream model slug (the
+        // bridge strips the provider prefix), so a qualified-only catalog
+        // makes Codex warn about missing metadata. The bare alias is always
+        // emitted; for a slug shared by several providers its limits are the
+        // conservative intersection, while the qualified entries above keep
+        // each provider's exact metadata for legacy/UI use.
+        if encode_provider_models && primary_slug != entry.slug {
+            let duplicates = catalog_models
+                .iter()
+                .filter(|(candidate, _)| candidate.slug == entry.slug)
+                .collect::<Vec<_>>();
+            let mut alias = codex_acp_model_catalog_entry(
                 entry,
                 source_provider,
                 &source_provider_label,
                 priority,
-                encode_provider_models,
-            )
-        })
-        .collect::<Vec<_>>();
+                false,
+            );
+            alias["slug"] = json!(entry.slug);
+            alias["display_name"] = json!(
+                entry
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| entry.slug.clone())
+            );
+            if duplicates.len() > 1 {
+                let min_context = duplicates
+                    .iter()
+                    .filter_map(|(candidate, candidate_provider)| {
+                        candidate.context_window.or_else(|| {
+                            Some(model_context_window_for_provider(
+                                &candidate.slug,
+                                candidate_provider,
+                            ))
+                        })
+                    })
+                    .min();
+                let min_output = duplicates
+                    .iter()
+                    .filter_map(|(candidate, candidate_provider)| {
+                        candidate.max_output_tokens.or_else(|| {
+                            Some(model_max_output_tokens_for_provider(
+                                &candidate.slug,
+                                candidate_provider,
+                            ))
+                        })
+                    })
+                    .min();
+                let image_input = duplicates.iter().all(|(candidate, _)| {
+                    candidate.supports_image_input.unwrap_or_else(|| {
+                        crate::image_capability::model_supports_image_input(&candidate.slug)
+                    })
+                });
+                alias["context_window"] = json!(min_context);
+                alias["max_context_window"] = json!(min_context);
+                alias["max_output_tokens"] = json!(min_output);
+                alias["supports_image_detail_original"] = json!(image_input);
+                alias["_meta"]["source_provider"] = json!("multiple");
+                alias["_meta"]["source_provider_label"] = json!("Multiple providers");
+            }
+            models.push(alias);
+        }
+    }
     let catalog = json!({
         "models": models
     });

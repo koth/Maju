@@ -24,7 +24,9 @@ impl Default for Config {
             heartbeat_timeout_secs: 60,
             require_tls: false,
             health_addr: "0.0.0.0:8788".parse().expect("valid default health addr"),
-            auth_http_addr: "0.0.0.0:8789".parse().expect("valid default auth http addr"),
+            auth_http_addr: "0.0.0.0:8789"
+                .parse()
+                .expect("valid default auth http addr"),
             resend_api_key: String::new(),
             resend_from: String::new(),
         }

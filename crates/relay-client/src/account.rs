@@ -33,8 +33,7 @@ impl AccountSession {
                 .with_context(|| format!("create account session dir {:?}", parent))?;
         }
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, json)
-            .with_context(|| format!("write account session {:?}", path))?;
+        std::fs::write(path, json).with_context(|| format!("write account session {:?}", path))?;
         Ok(())
     }
 
@@ -43,8 +42,8 @@ impl AccountSession {
         if !path.exists() {
             return Ok(None);
         }
-        let json =
-            std::fs::read_to_string(path).with_context(|| format!("read account session {:?}", path))?;
+        let json = std::fs::read_to_string(path)
+            .with_context(|| format!("read account session {:?}", path))?;
         let session = serde_json::from_str(&json).context("parse account session")?;
         Ok(Some(session))
     }
@@ -93,10 +92,11 @@ impl LoginClient {
             // by an explicit opt-in for development against a self-signed relay.
             builder = builder.danger_accept_invalid_certs(true);
         }
-        let http = builder
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-        Self { base_url: base, http }
+        let http = builder.build().unwrap_or_else(|_| reqwest::Client::new());
+        Self {
+            base_url: base,
+            http,
+        }
     }
 
     /// `POST /auth/send-code { email }`. Succeeds on 2xx; surfaces the
@@ -545,8 +545,7 @@ mod tests {
     async fn login_client_trims_trailing_slash_in_base_url() {
         // Base URL with a trailing slash must still produce /auth/login
         // (not //auth/login).
-        let responder =
-            CannedResponder::new(200, r#"{"auth_token":"t","account_id":"a"}"#);
+        let responder = CannedResponder::new(200, r#"{"auth_token":"t","account_id":"a"}"#);
         let url = spawn_mock_auth_http(responder.clone()).await;
         let client = LoginClient::new(format!("{url}/"), false);
         client.login("u@e.com", "1").await.unwrap();

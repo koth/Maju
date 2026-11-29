@@ -6,7 +6,7 @@ use crate::reducer::apply_event;
 use crate::web_tools_mcp::WebToolsLease;
 use acp_core::{
     ClientEvent, HarnessApprovalOutcome, HarnessApprovalResult, HarnessQuestionAnswer, PromptTask,
-    RemoteSshSessionConfig, SessionConfig, SessionHandle,
+    RemoteSshSessionConfig, SessionHandle,
 };
 use git_service::GitService;
 use session_store::SessionStore;
@@ -28,6 +28,7 @@ mod config;
 pub(crate) mod diff_utils;
 mod events;
 mod inline_think;
+mod launch;
 mod path_utils;
 mod prompt_content;
 mod prompting;

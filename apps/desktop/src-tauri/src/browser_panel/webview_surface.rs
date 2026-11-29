@@ -34,7 +34,10 @@ static POPUP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 fn is_auth_popup_url(url: &Url) -> bool {
     matches!(
         url.host_str().unwrap_or_default(),
-        "accounts.google.com" | "appleid.apple.com" | "login.microsoftonline.com" | "login.live.com"
+        "accounts.google.com"
+            | "appleid.apple.com"
+            | "login.microsoftonline.com"
+            | "login.live.com"
     )
 }
 

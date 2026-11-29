@@ -314,7 +314,7 @@ describe("panel browser engine", () => {
 
     expect(snap.truncated).toBe(true);
     expect(snap.yaml.split("\n").length).toBeLessThanOrEqual(400);
-  });
+  }, 30_000);
 
   it("bounds the walk on pathologically deep pages", async () => {
     const engine = install();

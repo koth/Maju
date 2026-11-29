@@ -830,7 +830,8 @@ mod tests {
             env: Default::default(),
         };
 
-        let resource = BrowserResource::new(launch, "test").with_cdp_endpoint("ws://127.0.0.1:1/devtools");
+        let resource =
+            BrowserResource::new(launch, "test").with_cdp_endpoint("ws://127.0.0.1:1/devtools");
 
         assert_eq!(
             resource.cdp_endpoint(),

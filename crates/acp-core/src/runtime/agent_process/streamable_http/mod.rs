@@ -1,7 +1,7 @@
 use super::RemoteAcpTransport;
-use super::process_lifecycle::io_other;
 use crate::events::SessionConfig;
 use crate::mapping::append_runtime_event_log;
+use crate::runtime::process::lifecycle::io_other;
 use agent_client_protocol::{Client, ConnectTo, Lines, Role};
 use futures::channel::mpsc as futures_mpsc;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};

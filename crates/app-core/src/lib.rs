@@ -44,6 +44,14 @@ pub use application::{
 };
 pub use dsh_bringup::{dsh_bringup, init_dsh_bringup};
 pub use paths::AppPaths;
+
+/// Register the direct Codex app-server backend without introducing a desktop
+/// dependency on the bridge crate. Registration is idempotent at acp-core.
+pub fn init_codex_app_server_backend() {
+    acp_core::set_codex_session_backend(std::sync::Arc::new(
+        codex_app_server_bridge::CodexAppServerBridge::new(),
+    ));
+}
 pub use remote_control::{AppCoreRemoteControl, RemoteControl, RemoteGetState};
 
 pub fn list_remote_workspace_dir(

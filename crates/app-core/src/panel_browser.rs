@@ -138,7 +138,10 @@ mod tests {
 
     #[test]
     fn a_version_without_a_product_is_read_as_empty() {
-        assert_eq!(text_of(&json!({ "product": "Edg/131.0" }), "product"), "Edg/131.0");
+        assert_eq!(
+            text_of(&json!({ "product": "Edg/131.0" }), "product"),
+            "Edg/131.0"
+        );
         assert_eq!(text_of(&json!({}), "product"), "");
         assert_eq!(text_of(&json!({ "product": 7 }), "product"), "");
     }

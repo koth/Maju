@@ -993,10 +993,7 @@ mod tests {
         // the pre-0.1.7 filter dropped codes containing `/`, which made the
         // friendly-error mapping unreachable for exactly the new codes.
         let err = anyhow::anyhow!("session/writer-held: another writer owns the log");
-        assert_eq!(
-            rpc_error_code(&err).as_deref(),
-            Some("session/writer-held")
-        );
+        assert_eq!(rpc_error_code(&err).as_deref(), Some("session/writer-held"));
         let err = anyhow::anyhow!("agent-preset-locked: preset fixed");
         assert_eq!(rpc_error_code(&err).as_deref(), Some("agent-preset-locked"));
         // Not a code-shaped prefix: no extraction.
@@ -1009,7 +1006,9 @@ mod tests {
         let err = anyhow::anyhow!("session/provider-credentials-unavailable: no key");
         assert_eq!(
             friendly_rpc_error(&err).as_deref(),
-            Some("模型提供方的凭据不可用（API Key 未配置或已失效），请在设置 → BYOK 中检查对应提供方。")
+            Some(
+                "模型提供方的凭据不可用（API Key 未配置或已失效），请在设置 → BYOK 中检查对应提供方。"
+            )
         );
         let err = anyhow::anyhow!("session/not-found: gone");
         assert!(friendly_rpc_error(&err).is_none());

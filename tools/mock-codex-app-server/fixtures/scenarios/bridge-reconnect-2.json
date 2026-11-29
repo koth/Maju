@@ -1,0 +1,26 @@
+{
+  "name": "bridge-reconnect-2",
+  "description": "Reconnected provider process resumes the same thread on venus, then accepts same-provider settings updates.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}},
+      "send": [{"id": "${request.id}", "result": {"userAgent": "mock-codex-app-server/0.1.0", "codexHome": "/tmp/mock-codex-home", "platformFamily": "unix", "platformOs": "linux"}}]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "resume",
+      "expect": {"kind": "request", "method": "thread/resume", "params": {"threadId": "thr_reconnect", "modelProvider": "venus", "model": "gpt-5.1"}},
+      "send": [{"id": "${request.id}", "result": {"model": "gpt-5.1", "modelProvider": "venus"}}]
+    },
+    {
+      "name": "same-provider-model-update",
+      "expect": {"kind": "request", "method": "thread/settings/update", "params": {"threadId": "thr_reconnect", "model": "gpt-5.1"}},
+      "send": [{"id": "${request.id}", "result": {}}]
+    }
+  ]
+}

@@ -13,11 +13,7 @@ const MAX_ROUTED_FRAME_BYTES: usize = 2 * 1024 * 1024;
 /// Route an `EncryptedEnvelope` text frame from `from_device_id` to the
 /// paired target. Only `to_device_id` is inspected (for routing and pairing
 /// isolation); `ciphertext` and `nonce` are forwarded untouched.
-pub async fn route_encrypted(
-    state: &AppState,
-    from_device_id: &str,
-    text: &str,
-) -> Result<()> {
+pub async fn route_encrypted(state: &AppState, from_device_id: &str, text: &str) -> Result<()> {
     if text.len() > MAX_ROUTED_FRAME_BYTES {
         tracing::warn!(
             from = %from_device_id,
@@ -71,10 +67,7 @@ pub async fn route_encrypted(
 /// the peer that the sender cannot decrypt the peer's traffic, so the peer
 /// should drop its session key and re-run its resume handshake instead of
 /// waiting out a control-request timeout.
-pub async fn route_peer_session_reset(
-    state: &AppState,
-    from_device_id: &str,
-) -> Result<()> {
+pub async fn route_peer_session_reset(state: &AppState, from_device_id: &str) -> Result<()> {
     let Some(partner) = state
         .db
         .latest_pairing_partner_for(from_device_id.to_string())

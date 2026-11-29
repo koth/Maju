@@ -215,10 +215,7 @@ impl PanelDriver for TauriPanelDriver {
     }
 
     async fn active_tab(&self) -> Option<String> {
-        self.host()
-            .report()
-            .ok()
-            .and_then(|report| report.active)
+        self.host().report().ok().and_then(|report| report.active)
     }
 }
 

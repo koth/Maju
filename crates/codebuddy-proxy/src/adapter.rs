@@ -1,14 +1,16 @@
-use std::sync::Arc;
-use std::time::Duration;
-use serde_json::{Value, json};
-use codebuddy_sdk::{Session, SessionOptions, SdkMcpServerEntry};
-use codebuddy_sdk::mcp::server::{SdkMcpTool, SdkMcpToolResult};
-use tokio::sync::{mpsc, Mutex};
 use crate::logging::append_codebuddy_proxy_log;
 use crate::openai_types::{OaiChatRequest, OaiChatResponse, OaiChoice, OaiChoiceMessage, OaiUsage};
 use crate::pending::PendingQueue;
-use crate::prompt_builder::{PROXY_TOOL_SERVER_NAME, build_prompt, build_user_content, demangle_tool_name};
+use crate::prompt_builder::{
+    PROXY_TOOL_SERVER_NAME, build_prompt, build_user_content, demangle_tool_name,
+};
 use crate::usage::{CliUsage, extract_cli_usage, resolve_reported_usage};
+use codebuddy_sdk::mcp::server::{SdkMcpTool, SdkMcpToolResult};
+use codebuddy_sdk::{SdkMcpServerEntry, Session, SessionOptions};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, mpsc};
 pub struct AdapterOptions {
     pub default_model: String,
     pub cwd: Option<std::path::PathBuf>,
@@ -130,9 +132,18 @@ pub async fn run_non_streaming(
                                 }
                             }
                             "tool_use" => {
-                                let id = block.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                                let name = block.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-                                let input_fallback = block.get("input").cloned().unwrap_or(json!({}));
+                                let id = block
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                let name = block
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                let input_fallback =
+                                    block.get("input").cloned().unwrap_or(json!({}));
                                 tool_uses.push((id, name, input_fallback));
                             }
                             _ => {}
@@ -150,8 +161,9 @@ pub async fn run_non_streaming(
                 let mut captures = collect_captures(pending, n).await;
                 let released = captures.len();
                 for (id, name, input_fallback) in &tool_uses {
-                    let args = take_capture_for(&mut captures, name)
-                        .unwrap_or_else(|| serde_json::to_string(input_fallback).unwrap_or_else(|_| "{}".to_string()));
+                    let args = take_capture_for(&mut captures, name).unwrap_or_else(|| {
+                        serde_json::to_string(input_fallback).unwrap_or_else(|_| "{}".to_string())
+                    });
                     tool_calls.push(json!({
                         "id": id,
                         "type": "function",
@@ -216,7 +228,11 @@ pub async fn run_non_streaming(
     let message = OaiChoiceMessage {
         role: "assistant".to_string(),
         content: Some(content_val),
-        tool_calls: if tool_calls.is_empty() { None } else { Some(tool_calls) },
+        tool_calls: if tool_calls.is_empty() {
+            None
+        } else {
+            Some(tool_calls)
+        },
     };
     Ok(OaiChatResponse {
         id: format!("chatcmpl-{}", uuid::Uuid::new_v4().simple()),
@@ -277,7 +293,10 @@ pub async fn run_streaming(
         .unwrap_or(0);
     let mut frames = Vec::new();
     let send = |obj: &Value| -> String {
-        format!("data: {}\n\n", serde_json::to_string(obj).unwrap_or_default())
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(obj).unwrap_or_default()
+        )
     };
     frames.push(send(&json!({
         "id": completion_id,
@@ -297,7 +316,11 @@ pub async fn run_streaming(
             if let Some(ev) = msg.event() {
                 let etype = ev.get("type").and_then(Value::as_str).unwrap_or("");
                 if etype == "message_start" {
-                    if let Some(m) = ev.get("message").and_then(|m| m.get("model")).and_then(Value::as_str) {
+                    if let Some(m) = ev
+                        .get("message")
+                        .and_then(|m| m.get("model"))
+                        .and_then(Value::as_str)
+                    {
                         resolved_model = m.to_string();
                     }
                     if let Some(u) =
@@ -343,8 +366,16 @@ pub async fn run_streaming(
             if let Some(blocks) = msg.content_blocks() {
                 for block in blocks {
                     if block.get("type").and_then(Value::as_str) == Some("tool_use") {
-                        let id = block.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                        let name = block.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                        let id = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        let name = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         let input_fallback = block.get("input").cloned().unwrap_or(json!({}));
                         tool_uses.push((id, name, input_fallback));
                     }
@@ -356,8 +387,9 @@ pub async fn run_streaming(
                 let mut captures = collect_captures(pending, n).await;
                 let released = captures.len();
                 for (id, name, input_fallback) in &tool_uses {
-                    let args = take_capture_for(&mut captures, name)
-                        .unwrap_or_else(|| serde_json::to_string(input_fallback).unwrap_or_else(|_| "{}".to_string()));
+                    let args = take_capture_for(&mut captures, name).unwrap_or_else(|| {
+                        serde_json::to_string(input_fallback).unwrap_or_else(|_| "{}".to_string())
+                    });
                     frames.push(send(&json!({
                         "id": completion_id,
                         "object": "chat.completion.chunk",
@@ -672,8 +704,7 @@ async fn finalize_turn_usage(
     // `X-Context-Epoch` request from the client.
     let mut baseline = last_cli_usage.lock().await;
     let prev = *baseline;
-    let (reported, next_baseline, delta) =
-        resolve_reported_usage(prev, current, last_model_call);
+    let (reported, next_baseline, delta) = resolve_reported_usage(prev, current, last_model_call);
     *baseline = next_baseline;
     drop(baseline);
     let cum = current.unwrap_or_default();
@@ -716,7 +747,7 @@ async fn finalize_turn_usage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     #[test]
     fn take_capture_for_pairs_by_name_in_arrival_order() {
@@ -776,10 +807,8 @@ mod tests {
             ("id1".into(), "a".into(), json!({"fb": "fa"})),
             ("id2".into(), "b".into(), json!({"fb": "fb"})),
         ];
-        let mut caps: Vec<(String, String)> = vec![
-            ("b".into(), "realb".into()),
-            ("a".into(), "reala".into()),
-        ];
+        let mut caps: Vec<(String, String)> =
+            vec![("b".into(), "realb".into()), ("a".into(), "reala".into())];
         let out: Vec<(String, String)> = blocks
             .iter()
             .map(|(id, name, fb)| {
@@ -898,5 +927,4 @@ mod tests {
         assert_eq!(out[0], ("id1".to_string(), "reala".to_string()));
         assert_eq!(out[1], ("id2".to_string(), "{\"fb\":\"fb\"}".to_string()));
     }
-
 }

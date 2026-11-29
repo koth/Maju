@@ -1,3 +1,4 @@
+use super::launch::SessionLaunchSpec;
 use super::*;
 use crate::remote_ssh::{RemoteSshCommand, RemoteSshCommandRunner, SystemRemoteSshCommandRunner};
 use acp_core::RemoteSshReverseForward;
@@ -142,24 +143,38 @@ impl Application {
                 .filter(|preset| !preset.trim().is_empty())
                 .or_else(|| settings.dsh_default_preset.clone())
         };
+        let restored_agent = agent_id_for_restored_session(most_recent_session)
+            .or_else(|| {
+                crate::settings::agent_id_for_label(&crate::settings::agent_label_for_command(
+                    &agent_command,
+                ))
+            })
+            .unwrap_or(settings.selected_agent);
+        let codex_app_server = crate::settings::codex_app_server_config_for_local_launch(
+            restored_agent,
+            &agent_command,
+            &app_paths,
+            false,
+        )?;
         let mut session = crate::startup_perf::measure(
             "app/bootstrap/session_handle_start",
             format!("resume={}", resume_session_id.is_some()),
             || {
-                SessionHandle::start(SessionConfig {
-                    workspace_root: ui.workspace.root.display().to_string(),
-                    app_data_root: app_paths.root().display().to_string(),
-                    model: startup_model.clone(),
-                    agent_command: agent_command.clone(),
+                SessionLaunchSpec {
                     agent_env: crate::settings::agent_env_for_command(&agent_command, &app_paths),
                     resume_session_id,
-                    log_id: make_log_id(),
                     acp_port,
-                    remote_ssh: None,
                     mcp_servers: mcp_servers.clone(),
                     harness_endpoint: harness_endpoint.clone(),
                     agent_preset,
-                })
+                    codex_app_server,
+                    ..SessionLaunchSpec::new(
+                        ui.workspace.root.display().to_string(),
+                        startup_model.clone(),
+                        agent_command.clone(),
+                    )
+                }
+                .start(&app_paths)
             },
         )?;
 
@@ -514,25 +529,31 @@ impl Application {
             .unwrap_or_else(|| ui.session.model.clone());
         let remote_runtime = prepare_remote_agent_runtime(&agent_command, &app_paths, &remote_ssh)?;
         remote_ssh.reverse_forwards = remote_runtime.reverse_forwards.clone();
+        let codex_app_server = crate::settings::codex_app_server_config_for_launch(
+            remote.agent_cli.unwrap_or(AgentCliId::CodexAcp),
+            &agent_command,
+            &app_paths,
+            true,
+            false,
+        )?;
 
         let mut session = crate::startup_perf::measure(
             "app/bootstrap_remote/session_handle_start",
             format!("resume={}", resume_session_id.is_some()),
             || {
-                SessionHandle::start(SessionConfig {
-                    workspace_root: remote.remote_path.clone(),
-                    app_data_root: app_paths.root().display().to_string(),
-                    model: startup_model.clone(),
-                    agent_command: agent_command.clone(),
+                SessionLaunchSpec {
                     agent_env: remote_runtime.agent_env.clone(),
                     resume_session_id,
-                    log_id: make_log_id(),
                     acp_port: local_port,
                     remote_ssh: Some(remote_ssh.clone()),
-                    mcp_servers: Vec::new(),
-                    harness_endpoint: None,
-                    agent_preset: None,
-                })
+                    codex_app_server,
+                    ..SessionLaunchSpec::new(
+                        remote.remote_path.clone(),
+                        startup_model.clone(),
+                        agent_command.clone(),
+                    )
+                }
+                .start(&app_paths)
             },
         )?;
 

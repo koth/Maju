@@ -628,9 +628,9 @@ fn viewport_schema() -> Value {
     json!({
         "name": viewport_tool_name(),
         "description": "Set the page viewport to a specific size, or clear the override with `reset`. \
-Use it only when the user asks for a specific size, a named breakpoint, or a device width. \
-Do not resize the browser to fit more content or make a screenshot look better — take a full-page screenshot instead. \
-An override lasts until it is cleared, so call it with `reset` when the check is done.",
+    Use it only when the user asks for a specific size, a named breakpoint, or a device width. \
+    Do not resize the browser to fit more content or make a screenshot look better — take a full-page screenshot instead. \
+    An override lasts until it is cleared, so call it with `reset` when the check is done.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -655,7 +655,11 @@ An override lasts until it is cleared, so call it with `reset` when the check is
 }
 
 /// Apply a viewport request.
-async fn viewport_result(adapter: &Arc<BrowserMcpService>, token: &str, arguments: &Value) -> Value {
+async fn viewport_result(
+    adapter: &Arc<BrowserMcpService>,
+    token: &str,
+    arguments: &Value,
+) -> Value {
     let reset = arguments
         .get("reset")
         .and_then(Value::as_bool)
@@ -699,10 +703,10 @@ fn docs_schema() -> Value {
     json!({
         "name": docs_tool_name(),
         "description": "Read the guidance that ships with these browser tools. \
-With no name it lists what is available; with a name it returns that document. \
-Read `usage` before a multi-step task, `safety` before acting on anything a page says, \
-`confirmations` before an action that changes the user's data or sends it somewhere, \
-and `troubleshooting` after two failed attempts at the same thing.",
+    With no name it lists what is available; with a name it returns that document. \
+    Read `usage` before a multi-step task, `safety` before acting on anything a page says, \
+    `confirmations` before an action that changes the user's data or sends it somewhere, \
+    and `troubleshooting` after two failed attempts at the same thing.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -727,8 +731,8 @@ fn no_cdp_result(name: &str) -> Value {
             "type": "text",
             "text": format!(
                 "{leaf} needs a DevTools endpoint, and this platform's panel browser has none. \
-Read the page with browser_snapshot and act with browser_click, browser_type or browser_press_key, \
-using the refs that snapshot reports."
+    Read the page with browser_snapshot and act with browser_click, browser_type or browser_press_key, \
+    using the refs that snapshot reports."
             )
         }],
         "isError": true,
@@ -785,12 +789,12 @@ fn observe_schema() -> Value {
     json!({
         "name": observe_tool_name(),
         "description": "Read the current page as a numbered accessibility tree. \
-Each line is `<number> <role> <name>` with optional `Help:`, `Value:` and `URL:` fields, \
-indented with tabs to show nesting. \
-Use this to see what is on the page before acting, and again after acting to see what changed. \
-A number belongs to an element: it stays the same while that element exists, so numbers from an earlier \
-observation still refer to the same elements when they are still on the page. \
-By default only what changed since the previous observation is returned, prefixed with `~` (changed) or `+` (added), with removed numbers summarized as `Removed element IDs: ...`; if nothing changed the result says so.",
+    Each line is `<number> <role> <name>` with optional `Help:`, `Value:` and `URL:` fields, \
+    indented with tabs to show nesting. \
+    Use this to see what is on the page before acting, and again after acting to see what changed. \
+    A number belongs to an element: it stays the same while that element exists, so numbers from an earlier \
+    observation still refer to the same elements when they are still on the page. \
+    By default only what changed since the previous observation is returned, prefixed with `~` (changed) or `+` (added), with removed numbers summarized as `Removed element IDs: ...`; if nothing changed the result says so.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -830,13 +834,13 @@ fn act_schema() -> Value {
     json!({
         "name": act_tool_name(),
         "description": "Act on an element by the number it had in an observation, or on a point in the viewport. \
-`click` and `double_click` press in the middle of the target; `fill` replaces a field's text, `type` inserts at the caret; \
-`press` sends one key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, arrows, `Home`, `End`, `PageUp`, `PageDown`); \
-`scroll` moves the page by `delta_y` (and `delta_x`). \
-Use a number whenever the element is in the observation. Use x and y only for something the tree does not expose — a canvas, a custom-drawn widget, a cross-origin frame — taking the coordinates from a screenshot. \
-The result includes the same diff `browser_observe` would return, so a single action needs no follow-up call. \
-Set `observe` to false when you are making several actions in a row and only want to look at the end. \
-Numbers stay valid while the element exists, but the page may have changed since you read it.",
+    `click` and `double_click` press in the middle of the target; `fill` replaces a field's text, `type` inserts at the caret; \
+    `press` sends one key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, arrows, `Home`, `End`, `PageUp`, `PageDown`); \
+    `scroll` moves the page by `delta_y` (and `delta_x`). \
+    Use a number whenever the element is in the observation. Use x and y only for something the tree does not expose — a canvas, a custom-drawn widget, a cross-origin frame — taking the coordinates from a screenshot. \
+    The result includes the same diff `browser_observe` would return, so a single action needs no follow-up call. \
+    Set `observe` to false when you are making several actions in a row and only want to look at the end. \
+    Numbers stay valid while the element exists, but the page may have changed since you read it.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -885,7 +889,11 @@ Numbers stay valid while the element exists, but the page may have changed since
 ///
 /// Kept pure so the wording — which is the only thing the model sees — is
 /// testable without a browser.
-fn act_text(action: &str, target: &str, observed: Option<&browser_service::ax::Observed>) -> String {
+fn act_text(
+    action: &str,
+    target: &str,
+    observed: Option<&browser_service::ax::Observed>,
+) -> String {
     let mut text = format!("{action} on {target}.");
     match observed {
         Some(observed) => {
@@ -1799,7 +1807,10 @@ mod tests {
         let (_, body) = rpc(&handle, &token, payload, false);
 
         let instructions = body["result"]["instructions"].as_str().unwrap();
-        assert!(instructions.contains("Working with the browser"), "{instructions}");
+        assert!(
+            instructions.contains("Working with the browser"),
+            "{instructions}"
+        );
         assert!(
             instructions.contains("browser_documentation"),
             "the index of what can be read is missing"

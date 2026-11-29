@@ -1,12 +1,12 @@
+use crate::logging::append_codebuddy_proxy_log;
+use crate::pending::PendingQueue;
+use crate::usage::CliUsage;
+use codebuddy_sdk::{Session, SessionOptions};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Mutex};
-use codebuddy_sdk::{Session, SessionOptions};
-use crate::logging::append_codebuddy_proxy_log;
-use crate::pending::PendingQueue;
-use crate::usage::CliUsage;
+use tokio::sync::{Mutex, mpsc};
 
 pub struct PoolEntry {
     pub session: Arc<Session>,
@@ -65,7 +65,11 @@ pub struct ContextResetRequest {
 }
 
 impl SessionPool {
-    pub fn new(max_sessions: usize, idle_timeout: Duration, codebuddy_home: Option<PathBuf>) -> Self {
+    pub fn new(
+        max_sessions: usize,
+        idle_timeout: Duration,
+        codebuddy_home: Option<PathBuf>,
+    ) -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
             max_sessions,
@@ -128,7 +132,9 @@ impl SessionPool {
                         .create(session_id, opts, tool_sig, pending, current_epoch)
                         .await;
                 }
-                entry.is_new.store(false, std::sync::atomic::Ordering::SeqCst);
+                entry
+                    .is_new
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
                 append_codebuddy_proxy_log(&format!(
                     "pool reuse session_id={session_id} epoch={current_epoch}"
                 ));
@@ -250,7 +256,9 @@ impl SessionPool {
         let entry = self.entries.lock().await.remove(session_id);
         if let Some(entry) = entry {
             append_codebuddy_proxy_log(&format!("pool evict session_id={session_id}"));
-            entry.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+            entry
+                .closed
+                .store(true, std::sync::atomic::Ordering::SeqCst);
             entry.session.close().await;
         }
     }
@@ -304,15 +312,15 @@ fn project_dir_slug(cwd: &Path) -> String {
             return format!("{drive}-{}", rest.replace(['\\', '/'], "-"));
         }
     }
-    let stripped = s
-        .strip_prefix(std::path::MAIN_SEPARATOR)
-        .unwrap_or(&s);
+    let stripped = s.strip_prefix(std::path::MAIN_SEPARATOR).unwrap_or(&s);
     stripped.replace(std::path::MAIN_SEPARATOR, "-")
 }
 
 /// On-disk rollout path the CLI writes for a session: `<home>/projects/<slug>/<id>.jsonl`.
 fn rollout_path(home: &Path, cwd: &Path, session_id: &str) -> PathBuf {
-    home.join("projects").join(project_dir_slug(cwd)).join(format!("{session_id}.jsonl"))
+    home.join("projects")
+        .join(project_dir_slug(cwd))
+        .join(format!("{session_id}.jsonl"))
 }
 
 /// Whether a persisted rollout exists for this session id under the given cwd.
@@ -413,9 +421,7 @@ mod rollout_tests {
         // function falls back to the raw input, so the slug is deterministic.
         // This mirrors the CodeBuddy CLI's on-disk layout (`c-Users-...`),
         // which `rollout_exists` must match byte-for-byte after a restart.
-        let slug = project_dir_slug(std::path::Path::new(
-            r"C:\Users\me\.kodex\codebuddy",
-        ));
+        let slug = project_dir_slug(std::path::Path::new(r"C:\Users\me\.kodex\codebuddy"));
         assert_eq!(slug, "c-Users-me-.kodex-codebuddy");
         assert!(!slug.contains(':'), "slug={slug}");
     }

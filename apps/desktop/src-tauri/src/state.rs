@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use terminal_service::{TerminalEventSink, TerminalService};
 use workspace_model::{
-    AgentCliId, BrowserPreflight,
-    EditorFileSnapshot, FileEntry, OpenWorkspaceItem, RemoteLinuxWorkspace, RepositorySnapshot,
-    SessionListItem, TerminalOpenRequest, TerminalResizeRequest, TerminalSession,
-    TerminalWriteRequest, UiSnapshot, WorkspaceDescriptor, WorkspaceKind, WorkspaceLocation,
-    WorkspaceSessionList,
+    AgentCliId, BrowserPreflight, EditorFileSnapshot, FileEntry, OpenWorkspaceItem,
+    RemoteLinuxWorkspace, RepositorySnapshot, SessionListItem, TerminalOpenRequest,
+    TerminalResizeRequest, TerminalSession, TerminalWriteRequest, UiSnapshot, WorkspaceDescriptor,
+    WorkspaceKind, WorkspaceLocation, WorkspaceSessionList,
 };
 
 use std::sync::Arc;
@@ -1439,6 +1438,8 @@ fn ensure_remote_agent_bootstrapped(
             remote_path: &remote.remote_path,
             ssh_password: remote.ssh_password.as_deref(),
             agent_cli: agent,
+            prefer_app_server: app_core::settings::codex_app_server_enabled_for_agent(agent)
+                .unwrap_or(false),
         },
         &app_core::remote_ssh::SystemRemoteSshCommandRunner,
         |_| {},

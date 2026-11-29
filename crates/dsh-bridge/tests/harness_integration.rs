@@ -687,6 +687,7 @@ async fn session_restore_replays_history_before_started() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -817,6 +818,7 @@ async fn resume_replay_wins_over_the_follow_journal_flood() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -951,6 +953,7 @@ async fn session_follow_delivers_assistant_text() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1069,6 +1072,7 @@ async fn session_follow_delivers_assistant_stream_text() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1150,6 +1154,7 @@ async fn host_status_idle_after_turn_end_does_not_interrupt() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1231,6 +1236,7 @@ async fn host_status_idle_racing_turn_end_does_not_interrupt() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1305,6 +1311,7 @@ async fn host_status_idle_mid_turn_interrupts() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1371,6 +1378,7 @@ async fn host_agent_error_event_interrupts() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1439,6 +1447,7 @@ async fn session_restore_model_control_uses_projection_not_catalog_default() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1510,6 +1519,7 @@ async fn session_restore_uses_page_model_selection_projection() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1660,6 +1670,7 @@ async fn question_answer_multiple_questions_partial_payload() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let wr = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1783,6 +1794,7 @@ async fn question_answer_payload_matches_dsh_schema() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let wr = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1900,6 +1912,7 @@ async fn question_answer_rejected_as_bad_response_surfaces_notice() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -1995,6 +2008,7 @@ async fn session_restore_creates_with_stored_session_id() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2054,6 +2068,7 @@ async fn fresh_session_create_omits_session_id() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2113,6 +2128,7 @@ async fn session_publishes_steer_prompt_capabilities() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2178,6 +2194,7 @@ async fn model_selector_publishes_model_control_with_catalog() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2281,6 +2298,7 @@ async fn question_answer_uses_waterfall_event_id() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2417,6 +2435,7 @@ async fn cancelled_question_rejects_the_waterfall() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker_registry = registry.clone();
     let worker = std::thread::spawn(move || {
@@ -2497,6 +2516,7 @@ fn spawn_harness_session(
         mcp_servers: Vec::new(),
         harness_endpoint: Some(endpoint),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker = std::thread::spawn(move || {
         dsh_bridge::run_harness_session(

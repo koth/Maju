@@ -286,7 +286,7 @@ fn write_codex_byok_channel_config_writes_custom_max_output_and_reasoning() {
     let content = std::fs::read_to_string(codex_config_path(&paths)).unwrap();
     let doc = content.parse::<DocumentMut>().unwrap();
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(doc["model_max_output_tokens"].as_integer(), Some(24_000));
+    assert!(doc.get("model_max_output_tokens").is_none());
     assert_eq!(doc["model_reasoning_effort"].as_str(), Some("medium"));
 }
 
@@ -314,13 +314,7 @@ fn write_codex_byok_channel_config_falls_back_to_static_when_no_custom_attribute
     write_codex_byok_channel_config(&paths).unwrap();
     let content = std::fs::read_to_string(codex_config_path(&paths)).unwrap();
     let doc = content.parse::<DocumentMut>().unwrap();
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens_for_provider(
-            TIMIAI_CODEX_MODEL,
-            TIMIAI_PROVIDER_ID
-        ))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
     assert_eq!(doc["model_reasoning_effort"].as_str(), Some("none"));
 }
 

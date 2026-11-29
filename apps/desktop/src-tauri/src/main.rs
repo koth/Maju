@@ -84,6 +84,9 @@ fn main() {
                 // temporary screenshot paths. New results use durable captures;
                 // this bounded scope keeps the old references renderable.
                 commands::workspace::allow_legacy_playwright_asset_scope(app.handle());
+                // Register the direct Codex app-server backend. Structured
+                // launch config still defaults to ACP until parity gates pass.
+                app_core::init_codex_app_server_backend();
                 // Register the DeepSeek Harness backend: one shared host
                 // registry serves both the ACP harness dispatch and the
                 // Kodex-managed `dsh web` bring-up, so multiple sessions and

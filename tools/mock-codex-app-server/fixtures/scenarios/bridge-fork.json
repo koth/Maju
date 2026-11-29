@@ -1,0 +1,163 @@
+{
+  "name": "bridge-fork",
+  "description": "Fork anchor resolves repeated prompt text to the canonical lastTurnId before thread/fork.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_fork",
+              "sessionId": "thr_fork",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_fork.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "read-turns",
+      "expect": {
+        "kind": "request",
+        "method": "thread/read",
+        "params": {"threadId": "thr_fork", "includeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_fork",
+              "sessionId": "thr_fork",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_fork.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": [
+                {
+                  "id": "turn-1",
+                  "items": [
+                    {
+                      "type": "userMessage",
+                      "id": "u1",
+                      "content": [{"type": "text", "text": "fix parser"}]
+                    }
+                  ]
+                },
+                {
+                  "id": "turn-2",
+                  "items": [
+                    {
+                      "type": "userMessage",
+                      "id": "u2",
+                      "content": [{"type": "text", "text": "run tests"}]
+                    }
+                  ]
+                },
+                {
+                  "id": "turn-3",
+                  "items": [
+                    {
+                      "type": "userMessage",
+                      "id": "u3",
+                      "content": [{"type": "text", "text": "fix parser again"}]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "fork",
+      "expect": {
+        "kind": "request",
+        "method": "thread/fork",
+        "params": {"threadId": "thr_fork", "lastTurnId": "turn-3"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_child",
+              "sessionId": "thr_child",
+              "preview": "fix parser again",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_child.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

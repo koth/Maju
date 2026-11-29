@@ -1,0 +1,222 @@
+{
+  "name": "bridge-command-approval",
+  "description": "Production bridge approval round-trip: command item, server request, broker answer, resolved notification, output, completion.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_approval",
+              "sessionId": "thr_approval",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_approval.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "gpt-5.1-codex",
+                "model": "gpt-5.1-codex",
+                "displayName": "GPT-5.1 Codex",
+                "hidden": false,
+                "supportedReasoningEfforts": [{"reasoningEffort": "medium", "description": "Medium"}],
+                "defaultReasoningEffort": "medium",
+                "isDefault": true
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_approval", "input": [{"type": "text", "text": "Run a command"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_approval_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_approval",
+            "turn": {
+              "id": "turn_approval_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_approval",
+            "turnId": "turn_approval_1",
+            "startedAtMs": 1730910001000,
+            "item": {
+              "type": "commandExecution",
+              "id": "cmd-1",
+              "pluginId": null,
+              "scriptPath": null,
+              "command": "rm -f /tmp/kodex-outside",
+              "cwd": "/workspace",
+              "processId": null,
+              "source": "agent",
+              "status": "inProgress",
+              "commandActions": [],
+              "aggregatedOutput": null,
+              "exitCode": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "item/commandExecution/requestApproval",
+          "id": 7,
+          "params": {
+            "threadId": "thr_approval",
+            "turnId": "turn_approval_1",
+            "itemId": "cmd-1",
+            "startedAtMs": 1730910001500,
+            "command": "rm -f /tmp/kodex-outside",
+            "cwd": "/workspace",
+            "reason": "needs approval"
+          }
+        }
+      ]
+    },
+    {
+      "name": "approval-response",
+      "expect": {
+        "kind": "response",
+        "id": 7,
+        "result": {"decision": "accept"}
+      },
+      "send": [
+        {
+          "method": "serverRequest/resolved",
+          "params": {"threadId": "thr_approval", "requestId": 7}
+        },
+        {
+          "method": "item/commandExecution/outputDelta",
+          "params": {
+            "threadId": "thr_approval",
+            "turnId": "turn_approval_1",
+            "itemId": "cmd-1",
+            "delta": "ok\n"
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_approval",
+            "turnId": "turn_approval_1",
+            "completedAtMs": 1730910002000,
+            "item": {
+              "type": "commandExecution",
+              "id": "cmd-1",
+              "pluginId": null,
+              "scriptPath": null,
+              "command": "rm -f /tmp/kodex-outside",
+              "cwd": "/workspace",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "ok\n",
+              "exitCode": 0,
+              "durationMs": 500
+            }
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_approval",
+            "turn": {
+              "id": "turn_approval_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

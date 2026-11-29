@@ -132,13 +132,13 @@ impl PermissionBroker {
     }
 
     pub fn set_mode(&self, mode_id: &str) -> anyhow::Result<()> {
-        let normalized = mode_id.to_ascii_lowercase();
+        let normalized = mode_id.trim().to_ascii_lowercase().replace([' ', '_'], "-");
         let mode = match normalized.as_str() {
-            "full-access" | "fullaccess" | "full_access" | "danger-full-access"
-            | "bypasspermissions" | "bypass" | "完全访问" => PermissionPolicyMode::FullAccess,
-            "build" | "auto" | "default" | "acceptedits" | "accept-edits" | "accept_edits"
-            | "dontask" | "don't ask" | "dont ask" => PermissionPolicyMode::Build,
-            "plan" | "readonly" | "read-only" | "read_only" => PermissionPolicyMode::ReadOnly,
+            "full-access" | "fullaccess" | "danger-full-access" | "bypasspermissions"
+            | "bypass" | "完全访问" => PermissionPolicyMode::FullAccess,
+            "build" | "auto" | "default" | "acceptedits" | "accept-edits" | "dontask"
+            | "don't-ask" => PermissionPolicyMode::Build,
+            "plan" | "readonly" | "read-only" => PermissionPolicyMode::ReadOnly,
             _ => PermissionPolicyMode::ReadOnly,
         };
         *self
@@ -150,6 +150,12 @@ impl PermissionBroker {
 
     pub(crate) fn mode(&self) -> PermissionPolicyMode {
         self.mode.lock().map(|mode| *mode).unwrap_or_default()
+    }
+
+    /// Whether the user's explicit policy is unrestricted access. Used by the
+    /// Codex bridge to auto-accept approvals even if Codex still asks.
+    pub fn is_full_access(&self) -> bool {
+        self.mode() == PermissionPolicyMode::FullAccess
     }
 
     pub fn cancel_all(&self) -> anyhow::Result<()> {

@@ -1,3 +1,5 @@
+use crate::error::{SdkError, SdkResult};
+use crate::options::SessionOptions;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -5,8 +7,6 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc, oneshot};
-use crate::error::{SdkError, SdkResult};
-use crate::options::SessionOptions;
 /// Capacity of the stderr ring buffer used for crash diagnostics.
 const STDERR_RING_CAP: usize = 200;
 /// A spawned CodeBuddy CLI child process speaking stream-json over stdio.
@@ -19,7 +19,10 @@ pub struct SubprocessTransport {
     cli_path: PathBuf,
 }
 impl SubprocessTransport {
-    pub fn spawn(opts: &SessionOptions, cli_path: PathBuf) -> SdkResult<(Self, oneshot::Receiver<()>)> {
+    pub fn spawn(
+        opts: &SessionOptions,
+        cli_path: PathBuf,
+    ) -> SdkResult<(Self, oneshot::Receiver<()>)> {
         let mut cmd = Command::new(&cli_path);
         for arg in cli_args(opts) {
             cmd.arg(arg);
@@ -46,7 +49,9 @@ impl SubprocessTransport {
         let stdin = child.stdin.take().expect("stdin piped");
         let stdout = child.stdout.take().expect("stdout piped");
         let stderr = child.stderr.take().expect("stderr piped");
-        let stderr_ring = Arc::new(Mutex::new(std::collections::VecDeque::with_capacity(STDERR_RING_CAP)));
+        let stderr_ring = Arc::new(Mutex::new(std::collections::VecDeque::with_capacity(
+            STDERR_RING_CAP,
+        )));
         let (msg_tx, msg_rx) = mpsc::channel::<SdkResult<serde_json::Value>>(1024);
         let (done_tx, done_rx) = oneshot::channel::<()>();
         let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -70,16 +75,14 @@ impl SubprocessTransport {
                                 }
                             }
                             Err(e) => {
-                                let _ = msg_tx
-                                    .send(Err(SdkError::Json(e)))
-                                    .await;
+                                let _ = msg_tx.send(Err(SdkError::Json(e))).await;
                             }
                         }
                     }
                     Ok(None) => {
                         let _ = done_tx.send(());
                         if !got_any && !stdout_closed.load(std::sync::atomic::Ordering::SeqCst) {
-                        let stderr_snap = snapshot_ring(&stderr_ring_clone).await;
+                            let stderr_snap = snapshot_ring(&stderr_ring_clone).await;
                             let _ = msg_tx
                                 .send(Err(SdkError::CliNoOutput {
                                     exit_code: None,
@@ -123,8 +126,14 @@ impl SubprocessTransport {
     pub async fn write_line(&self, line: &str) -> SdkResult<()> {
         let mut guard = self.stdin.lock().await;
         let stdin = guard.as_mut().ok_or(SdkError::StdinClosed)?;
-        stdin.write_all(line.as_bytes()).await.map_err(|_| SdkError::StdinClosed)?;
-        stdin.write_all(b"\n").await.map_err(|_| SdkError::StdinClosed)?;
+        stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|_| SdkError::StdinClosed)?;
+        stdin
+            .write_all(b"\n")
+            .await
+            .map_err(|_| SdkError::StdinClosed)?;
         stdin.flush().await.map_err(|_| SdkError::StdinClosed)?;
         Ok(())
     }
@@ -219,8 +228,7 @@ mod tests {
     #[tokio::test]
     async fn spawn_missing_binary_returns_cli_not_found() {
         let opts = SessionOptions::default();
-        let err = SubprocessTransport::spawn(&opts, PathBuf::from("/nonexistent/codebuddy"))
-            .err();
+        let err = SubprocessTransport::spawn(&opts, PathBuf::from("/nonexistent/codebuddy")).err();
         assert!(matches!(err, Some(SdkError::Spawn(_))), "got {err:?}");
     }
 
@@ -230,7 +238,10 @@ mod tests {
         let mut opts = SessionOptions::default();
         opts.tools = Some(Vec::new());
         let args = cli_args(&opts);
-        let tools_idx = args.iter().position(|a| a == "--tools").expect("--tools present");
+        let tools_idx = args
+            .iter()
+            .position(|a| a == "--tools")
+            .expect("--tools present");
         assert_eq!(args.get(tools_idx + 1).map(String::as_str), Some(""));
     }
 
@@ -246,8 +257,14 @@ mod tests {
         let mut opts = SessionOptions::default();
         opts.tools = Some(vec!["Bash".into(), "Read".into()]);
         let args = cli_args(&opts);
-        let tools_idx = args.iter().position(|a| a == "--tools").expect("--tools present");
-        assert_eq!(args.get(tools_idx + 1).map(String::as_str), Some("Bash,Read"));
+        let tools_idx = args
+            .iter()
+            .position(|a| a == "--tools")
+            .expect("--tools present");
+        assert_eq!(
+            args.get(tools_idx + 1).map(String::as_str),
+            Some("Bash,Read")
+        );
     }
 
     #[test]
@@ -255,7 +272,10 @@ mod tests {
         let mut opts = SessionOptions::default();
         opts.session_id = Some("acme-123".into());
         let args = cli_args(&opts);
-        let idx = args.iter().position(|a| a == "--session-id").expect("--session-id present");
+        let idx = args
+            .iter()
+            .position(|a| a == "--session-id")
+            .expect("--session-id present");
         assert_eq!(args.get(idx + 1).map(String::as_str), Some("acme-123"));
         assert!(!args.iter().any(|a| a == "--resume"));
     }
@@ -267,7 +287,10 @@ mod tests {
         opts.resume = Some("prior-2".into());
         let args = cli_args(&opts);
         assert!(!args.iter().any(|a| a == "--session-id"));
-        let idx = args.iter().position(|a| a == "--resume").expect("--resume present");
+        let idx = args
+            .iter()
+            .position(|a| a == "--resume")
+            .expect("--resume present");
         assert_eq!(args.get(idx + 1).map(String::as_str), Some("prior-2"));
     }
 
@@ -276,7 +299,10 @@ mod tests {
         let mut opts = SessionOptions::default();
         opts.resume = Some("prior-2".into());
         let args = cli_args(&opts);
-        let idx = args.iter().position(|a| a == "--resume").expect("--resume present");
+        let idx = args
+            .iter()
+            .position(|a| a == "--resume")
+            .expect("--resume present");
         assert_eq!(args.get(idx + 1).map(String::as_str), Some("prior-2"));
         assert!(!args.iter().any(|a| a == "--session-id"));
     }

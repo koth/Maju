@@ -158,6 +158,34 @@ fn workspace_reference_to_acp(
     ])
 }
 
+/// Resolve a workspace file reference into backend-neutral text parts:
+/// `(mention, selected content, file URI)`. The path is confined to the
+/// workspace before any read; directories remain mention-only at the caller.
+pub fn workspace_reference_to_text_parts(
+    workspace_root: &str,
+    path: &str,
+    start_line: Option<u32>,
+    end_line: Option<u32>,
+) -> anyhow::Result<Option<(String, String, String)>> {
+    let requested_path = Path::new(path);
+    let resolved = validate_workspace_path(workspace_root, requested_path)
+        .with_context(|| format!("failed to resolve referenced file {path}"))?;
+    if resolved.is_dir() {
+        return workspace_reference_to_mention_text(workspace_root, path, start_line, end_line)
+            .map(|mention| Some((mention, String::new(), String::new())));
+    }
+    if !resolved.is_file() {
+        anyhow::bail!("referenced path is not a file: {path}");
+    }
+    let content = std::fs::read_to_string(&resolved)
+        .with_context(|| format!("failed to read referenced file {}", resolved.display()))?;
+    let range = normalize_reference_range(start_line, end_line);
+    let selected = select_reference_lines(&content, range);
+    let mention = workspace_reference_mention(path, range);
+    let uri = workspace_file_uri(&resolved, range);
+    Ok(Some((mention, selected, uri)))
+}
+
 fn workspace_reference_mention(path: &str, range: Option<(u32, u32)>) -> String {
     let normalized = path.replace('\\', "/").trim_start_matches('/').to_string();
     match range {

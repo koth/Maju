@@ -108,7 +108,10 @@ impl Observer {
     /// Callers use this to find an element by what it says (a label, a role)
     /// and then act on its number — the same two-step a model performs.
     pub fn lines(&self) -> &[Line] {
-        self.last.as_ref().map(|rendered| rendered.lines.as_slice()).unwrap_or(&[])
+        self.last
+            .as_ref()
+            .map(|rendered| rendered.lines.as_slice())
+            .unwrap_or(&[])
     }
 
     /// Resolve a line number to the DOM node behind it.
@@ -236,7 +239,10 @@ mod tests {
     fn a_second_identical_capture_reports_no_change() {
         let mut observer = Observer::new();
         observe(&mut observer, &page(&["A", "B"]));
-        assert_eq!(observe(&mut observer, &page(&["A", "B"])), Observed::Unchanged);
+        assert_eq!(
+            observe(&mut observer, &page(&["A", "B"])),
+            Observed::Unchanged
+        );
     }
 
     #[test]
@@ -268,7 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn a_navigation_forces_the_full_state() {        let mut observer = Observer::new();
+    fn a_navigation_forces_the_full_state() {
+        let mut observer = Observer::new();
         observe(&mut observer, &page(&["A"]));
         let mut navigated = page(&["A"]);
         navigated.document_key = "doc-2".to_string();

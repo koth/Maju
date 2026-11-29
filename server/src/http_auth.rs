@@ -51,11 +51,7 @@ pub async fn run(state: AppState, addr: SocketAddr) -> Result<()> {
     }
 }
 
-async fn serve(
-    mut stream: TcpStream,
-    state: AppState,
-    mail: &dyn MailSender,
-) -> Result<()> {
+async fn serve(mut stream: TcpStream, state: AppState, mail: &dyn MailSender) -> Result<()> {
     let req = read_request(&mut stream).await?;
     let (status, body) = route(&state, mail, req).await;
     write_response(&mut stream, status, &body).await?;
@@ -93,11 +89,7 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request> {
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let raw_path = parts.next().unwrap_or("").to_string();
-    let path = raw_path
-        .split('?')
-        .next()
-        .unwrap_or(&raw_path)
-        .to_string();
+    let path = raw_path.split('?').next().unwrap_or(&raw_path).to_string();
     let content_length = head
         .lines()
         .find_map(|l| {
@@ -148,16 +140,12 @@ async fn route(state: &AppState, mail: &dyn MailSender, req: Request) -> (u16, S
             match verify_and_login(&state.db, &email, &code).await {
                 Ok((account_id, token)) => (
                     200,
-                    serde_json::json!({"auth_token": token, "account_id": account_id})
-                        .to_string(),
+                    serde_json::json!({"auth_token": token, "account_id": account_id}).to_string(),
                 ),
                 Err(e) => json_err(400, &e.to_string()),
             }
         }
-        _ => (
-            404,
-            serde_json::json!({"error": "not found"}).to_string(),
-        ),
+        _ => (404, serde_json::json!({"error": "not found"}).to_string()),
     }
 }
 

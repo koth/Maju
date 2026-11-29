@@ -45,7 +45,12 @@ pub trait PanelDriver: Send + Sync {
     ///   produced it. The outcome is *unknown*: the action may have happened.
     ///   Read-only calls should settle and retry; actions should degrade to a
     ///   fresh snapshot instead of pretending certainty.
-    async fn eval(&self, tab_id: &str, script: &str, timeout: Duration) -> Result<serde_json::Value, String>;
+    async fn eval(
+        &self,
+        tab_id: &str,
+        script: &str,
+        timeout: Duration,
+    ) -> Result<serde_json::Value, String>;
 
     /// Send a tab to a URL, returning once the page has finished loading — or
     /// once it has had long enough that the caller should read it as it is.

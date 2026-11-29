@@ -338,6 +338,9 @@ fn web_tools_tavily_secret_is_stored_per_provider() {
 
 #[test]
 fn legacy_goose_selection_migrates_to_codebuddy_when_codex_is_missing() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    let original = std::env::var("KODEX_CODEX_BACKEND").ok();
+    unsafe { std::env::set_var("KODEX_CODEX_BACKEND", "acp") };
     let dir = tempdir().unwrap();
     let paths = AppPaths::from_root(dir.path().join(".kodex"));
     let settings = AppSettings {
@@ -366,6 +369,10 @@ fn legacy_goose_selection_migrates_to_codebuddy_when_codex_is_missing() {
         loaded.selected_codex_provider_profile_id.as_deref(),
         Some(BYOK_PROVIDER_ID)
     );
+    match original {
+        Some(value) => unsafe { std::env::set_var("KODEX_CODEX_BACKEND", value) },
+        None => unsafe { std::env::remove_var("KODEX_CODEX_BACKEND") },
+    }
     assert_eq!(
         loaded.selected_claude_provider_profile_id.as_deref(),
         Some(BYOK_PROVIDER_ID)
@@ -691,7 +698,10 @@ fn saving_codex_provider_key_switches_back_to_managed_mode() {
 }
 
 #[test]
-fn codex_acp_detection_only_uses_kodex_bin() {
+fn codex_acp_rollback_detection_only_uses_kodex_bin() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    let original = std::env::var("KODEX_CODEX_BACKEND").ok();
+    unsafe { std::env::set_var("KODEX_CODEX_BACKEND", "acp") };
     let dir = tempdir().unwrap();
     let paths = AppPaths::from_root(dir.path().join(".kodex"));
 
@@ -709,6 +719,10 @@ fn codex_acp_detection_only_uses_kodex_bin() {
         installed.detected_path.as_deref(),
         Some(binary_path.as_path())
     );
+    match original {
+        Some(value) => unsafe { std::env::set_var("KODEX_CODEX_BACKEND", value) },
+        None => unsafe { std::env::remove_var("KODEX_CODEX_BACKEND") },
+    }
 }
 
 #[test]
@@ -769,18 +783,12 @@ fn codex_acp_timiai_source_creates_byok_config_file() {
         Some(byok_encoded_model_slug(TIMIAI_CODEX_MODEL, TIMIAI_PROVIDER_ID).as_str())
     );
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
-    assert_eq!(
-        doc["preferred_auth_method"].as_str(),
-        Some(CODEX_AUTH_METHOD_API_KEY)
-    );
+    assert!(doc.get("preferred_auth_method").is_none());
     // `model_context_window` is intentionally omitted so Codex resolves the
     // window per-model from `model_catalog_json` instead of clamping every
     // model to the launch model's window.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens(TIMIAI_CODEX_MODEL))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
     assert_eq!(
         doc["model_reasoning_effort"].as_str(),
         Some(CODEX_REASONING_EFFORT_NONE)
@@ -825,8 +833,13 @@ fn codex_acp_timiai_source_creates_byok_config_file() {
         doc["model_providers"][TIMIAI_PROVIDER_ID]["env_key"].as_str(),
         Some(TIMIAI_API_KEY_ENV)
     );
+    assert!(
+        doc["model_providers"][TIMIAI_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
+    );
     assert_eq!(
-        doc["model_providers"][TIMIAI_PROVIDER_ID]["api_key"].as_str(),
+        load_codex_provider_key_file(&paths, TIMIAI_PROVIDER_ID).as_deref(),
         Some("timiai-secret")
     );
     let status = codex_acp_settings_status(&paths);
@@ -884,9 +897,10 @@ fn remote_codex_proxy_config_strips_local_only_paths() {
     );
     assert!(remote_doc.get("model_instructions_file").is_none());
     assert!(remote_doc.get("experimental_instructions_file").is_none());
-    assert_eq!(
-        remote_doc["model_providers"][TIMIAI_PROVIDER_ID]["api_key"].as_str(),
-        Some("kodex-proxy")
+    assert!(
+        remote_doc["model_providers"][TIMIAI_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
     );
     assert!(
         remote_doc["profiles"]["default"]
@@ -1006,10 +1020,7 @@ fn codex_acp_deepseek_config_creates_provider_config() {
         Some(byok_encoded_model_slug(DEEPSEEK_MODEL, DEEPSEEK_PROVIDER_ID).as_str())
     );
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens(DEEPSEEK_MODEL))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
     assert_eq!(
         doc["model_providers"][DEEPSEEK_PROVIDER_ID]["name"].as_str(),
         Some(DEEPSEEK_PROVIDER_NAME)
@@ -1028,8 +1039,13 @@ fn codex_acp_deepseek_config_creates_provider_config() {
         doc["model_providers"][DEEPSEEK_PROVIDER_ID]["env_key"].as_str(),
         Some(DEEPSEEK_API_KEY_ENV)
     );
+    assert!(
+        doc["model_providers"][DEEPSEEK_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
+    );
     assert_eq!(
-        doc["model_providers"][DEEPSEEK_PROVIDER_ID]["api_key"].as_str(),
+        load_codex_provider_key_file(&paths, DEEPSEEK_PROVIDER_ID).as_deref(),
         Some("deepseek-secret")
     );
     let catalog = std::fs::read_to_string(codex_model_catalog_path(&paths)).unwrap();
@@ -1092,13 +1108,7 @@ fn codex_acp_commandcode_catalog_uses_provider_specific_model_limits() {
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
     // `model_context_window` is intentionally omitted; see byok channel test.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens_for_provider(
-            COMMANDCODE_MODEL,
-            COMMANDCODE_PROVIDER_ID
-        ))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
 
     let catalog = std::fs::read_to_string(codex_model_catalog_path(&paths)).unwrap();
     let catalog: serde_json::Value = serde_json::from_str(&catalog).unwrap();
@@ -1171,13 +1181,7 @@ api_key = "commandcode-secret"
     // `model_context_window` override is stripped so Codex resolves the window
     // per-model from `model_catalog_json`.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens_for_provider(
-            "Qwen/Qwen3.7-Max",
-            COMMANDCODE_PROVIDER_ID
-        ))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
 }
 
 #[test]
@@ -1206,13 +1210,7 @@ model_reasoning_effort = "none"
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
     // `model_context_window` override is stripped; resolved per-model.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(model_max_output_tokens_for_provider(
-            "Qwen/Qwen3.7-Max",
-            COMMANDCODE_PROVIDER_ID
-        ))
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
 }
 
 #[test]
@@ -1290,8 +1288,9 @@ fn codex_provider_profiles_generate_expected_config() {
             doc["model_providers"][provider]["wire_api"].as_str(),
             Some(CODEX_PROXY_WIRE_API)
         );
+        assert!(doc["model_providers"][provider].get("api_key").is_none());
         assert_eq!(
-            doc["model_providers"][provider]["api_key"].as_str(),
+            load_codex_provider_key_file(&paths, provider).as_deref(),
             Some(secret.as_str())
         );
         let command = command_for_agent_with_paths(AgentCliId::CodexAcp, &paths).unwrap();
@@ -1549,6 +1548,142 @@ fn custom_provider_saves_config_and_exports_model_provider_map() {
     );
     assert!(profile.model_list_url.is_none());
 }
+
+#[test]
+fn codex_native_responses_custom_provider_connects_directly() {
+    let dir = tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path().join(".kodex"));
+    let snapshot = save_custom_provider(
+        &paths,
+        CustomProviderInput {
+            provider_id: None,
+            label: "Native Responses".to_string(),
+            endpoint: "https://api.lab.test/v1/responses".to_string(),
+            protocol: CustomProviderProtocol::Responses,
+            api_key: "lab-secret".to_string(),
+            model_list_url: None,
+            port: None,
+        },
+    )
+    .unwrap();
+    let provider = snapshot
+        .codex_acp
+        .profiles
+        .iter()
+        .find(|profile| profile.label == "Native Responses")
+        .unwrap()
+        .id
+        .clone();
+    save_provider_models(
+        &paths,
+        &provider,
+        vec![workspace_model::ModelAttributesInput::from_slug(
+            "lab-model",
+        )],
+    )
+    .unwrap();
+
+    write_codex_acp_provider_config(&paths, &provider, "lab-secret").unwrap();
+    let mut doc = std::fs::read_to_string(codex_config_path(&paths))
+        .unwrap()
+        .parse::<DocumentMut>()
+        .unwrap();
+    assert_eq!(doc["model_provider"].as_str(), Some(provider.as_str()));
+    assert_eq!(
+        doc["model_providers"][provider.as_str()]["base_url"].as_str(),
+        Some("https://api.lab.test/v1")
+    );
+    assert_eq!(
+        doc["model_providers"][provider.as_str()]["wire_api"].as_str(),
+        Some("responses")
+    );
+    assert_eq!(
+        doc["model_providers"][provider.as_str()]["supports_websockets"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        doc["model_providers"][provider.as_str()]["requires_openai_auth"].as_bool(),
+        Some(true)
+    );
+    assert!(
+        doc["model_providers"][provider.as_str()]
+            .get("env_key")
+            .is_none()
+    );
+    assert!(
+        doc["model_providers"][provider.as_str()]
+            .get("api_key")
+            .is_none()
+    );
+    let auth: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(paths.root().join("auth.json")).unwrap())
+            .unwrap();
+    assert_eq!(auth["auth_mode"].as_str(), Some("apikey"));
+    assert_eq!(auth["OPENAI_API_KEY"].as_str(), Some("lab-secret"));
+    assert_eq!(
+        doc["model_providers"][BYOK_PROVIDER_ID]["base_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://127.0.0.1:"),
+        true
+    );
+
+    // Existing installs have a proxy URL in the byok table. Launch repair
+    // must replace that legacy route rather than requiring reconfiguration.
+    doc["model_provider"] = value(BYOK_PROVIDER_ID);
+    doc["model_providers"][BYOK_PROVIDER_ID]["base_url"] = value("http://127.0.0.1:17851/v1");
+    std::fs::write(codex_config_path(&paths), doc.to_string()).unwrap();
+    refresh_codex_acp_config_for_launch(&paths).unwrap();
+    let repaired = std::fs::read_to_string(codex_config_path(&paths))
+        .unwrap()
+        .parse::<DocumentMut>()
+        .unwrap();
+    assert_eq!(repaired["model_provider"].as_str(), Some(provider.as_str()));
+    assert_eq!(
+        repaired["model_providers"][provider.as_str()]["base_url"].as_str(),
+        Some("https://api.lab.test/v1")
+    );
+}
+
+#[test]
+fn codex_chat_custom_provider_keeps_byok_proxy() {
+    let dir = tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path().join(".kodex"));
+    let snapshot = save_custom_provider(
+        &paths,
+        CustomProviderInput {
+            provider_id: None,
+            label: "Chat Provider".to_string(),
+            endpoint: "https://api.lab.test/v1/chat/completions".to_string(),
+            protocol: CustomProviderProtocol::ChatCompletions,
+            api_key: "chat-secret".to_string(),
+            model_list_url: None,
+            port: None,
+        },
+    )
+    .unwrap();
+    let provider = snapshot
+        .codex_acp
+        .profiles
+        .iter()
+        .find(|profile| profile.label == "Chat Provider")
+        .unwrap()
+        .id
+        .clone();
+    write_codex_acp_provider_config(&paths, &provider, "chat-secret").unwrap();
+    let doc = std::fs::read_to_string(codex_config_path(&paths))
+        .unwrap()
+        .parse::<DocumentMut>()
+        .unwrap();
+    assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
+    assert!(
+        doc["model_providers"][BYOK_PROVIDER_ID]["base_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://127.0.0.1:")
+    );
+}
+
 #[test]
 fn provider_model_catalog_parser_accepts_common_model_list_shapes() {
     let openai_models = parse_provider_models_response(
@@ -1824,8 +1959,13 @@ fn saving_codex_byok_source_key_preserves_selected_byok_channel() {
         Some(byok_model_slug(DEEPSEEK_MODEL).as_str())
     );
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
+    assert!(
+        doc["model_providers"][MIMO_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
+    );
     assert_eq!(
-        doc["model_providers"][MIMO_PROVIDER_ID]["api_key"].as_str(),
+        load_codex_provider_key_file(&paths, MIMO_PROVIDER_ID).as_deref(),
         Some("mimo-secret")
     );
 
@@ -2014,10 +2154,7 @@ api_key = "kimi-secret"
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
     // `model_context_window` override is stripped; resolved per-model.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(KIMI_MODEL_MAX_OUTPUT_TOKENS)
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
 }
 
 #[test]
@@ -2149,8 +2286,13 @@ fn selecting_codex_provider_reuses_saved_key_and_rewrites_catalog() {
         Some(byok_encoded_model_slug(DEEPSEEK_MODEL, DEEPSEEK_PROVIDER_ID).as_str())
     );
     assert_eq!(doc["model_provider"].as_str(), Some(BYOK_PROVIDER_ID));
+    assert!(
+        doc["model_providers"][TIMIAI_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
+    );
     assert_eq!(
-        doc["model_providers"][TIMIAI_PROVIDER_ID]["api_key"].as_str(),
+        load_codex_provider_key_file(&paths, TIMIAI_PROVIDER_ID).as_deref(),
         Some("timiai-secret")
     );
     let catalog = std::fs::read_to_string(codex_model_catalog_path(&paths)).unwrap();
@@ -2208,8 +2350,13 @@ name = "Other"
         doc["model_providers"]["other"]["name"].as_str(),
         Some("Other")
     );
+    assert!(
+        doc["model_providers"][TIMIAI_PROVIDER_ID]
+            .get("api_key")
+            .is_none()
+    );
     assert_eq!(
-        doc["model_providers"][TIMIAI_PROVIDER_ID]["api_key"].as_str(),
+        load_codex_provider_key_file(&paths, TIMIAI_PROVIDER_ID).as_deref(),
         Some("new-secret")
     );
 }
@@ -2454,16 +2601,10 @@ api_key = "old-secret"
         doc["model_providers"][BYOK_PROVIDER_ID]["env_key"].as_str(),
         Some(BYOK_API_KEY_ENV)
     );
-    assert_eq!(
-        doc["preferred_auth_method"].as_str(),
-        Some(CODEX_AUTH_METHOD_API_KEY)
-    );
+    assert!(doc.get("preferred_auth_method").is_none());
     // `model_context_window` override is stripped; resolved per-model.
     assert!(doc.get("model_context_window").is_none());
-    assert_eq!(
-        doc["model_max_output_tokens"].as_integer(),
-        Some(DEFAULT_MODEL_MAX_OUTPUT_TOKENS)
-    );
+    assert!(doc.get("model_max_output_tokens").is_none());
     assert_eq!(
         doc["model_reasoning_effort"].as_str(),
         Some(CODEX_REASONING_EFFORT_NONE)

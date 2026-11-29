@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 browser-service = { path = "../browser-service" }
+codex-app-server-bridge = { path = "../codex-app-server-bridge" }
 session-resource = { path = "../session-resource" }
 url = "2"
 acp-core = { path = "../acp-core" }

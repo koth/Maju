@@ -18,22 +18,33 @@ pub async fn handle_bind_device(
     let account_id = match state.db.account_by_token(req.auth_token.clone()).await? {
         Some(id) => id,
         None => {
-            send_message(tx, None, &deny(from_device_id, "active subscription required"))
-                .await?;
+            send_message(
+                tx,
+                None,
+                &deny(from_device_id, "active subscription required"),
+            )
+            .await?;
             return Ok(());
         }
     };
 
     let sub = state.db.subscription_status(account_id.clone()).await?;
     if !sub.map(|(active, _, _)| active).unwrap_or(false) {
-        send_message(tx, None, &deny(from_device_id, "active subscription required"))
-            .await?;
+        send_message(
+            tx,
+            None,
+            &deny(from_device_id, "active subscription required"),
+        )
+        .await?;
         return Ok(());
     }
 
     match state.db.pairing_id_for(from_device_id.to_string()).await? {
         Some((pairing_id, pc, phone)) => {
-            state.db.bind_pairing(pairing_id, account_id.clone()).await?;
+            state
+                .db
+                .bind_pairing(pairing_id, account_id.clone())
+                .await?;
             send_message(
                 tx,
                 None,

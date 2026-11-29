@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::errors::{RelayError, Result};
 
@@ -79,7 +79,7 @@ impl Db {
     // ---- devices ----
 
     pub async fn register_device(&self, device_id: String, public_key: String) -> Result<()> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             c.execute(
                 "INSERT OR IGNORE INTO devices (device_id, public_key, registered_at) \
                  VALUES (?1, ?2, ?3)",
@@ -91,7 +91,7 @@ self.blocking(move |c| {
     }
 
     pub async fn device_exists(&self, device_id: String) -> Result<bool> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let v: Option<i64> = c
                 .query_row(
                     "SELECT 1 FROM devices WHERE device_id = ?1",
@@ -113,7 +113,7 @@ self.blocking(move |c| {
         ttl_secs: u64,
     ) -> Result<()> {
         let expires_at = now_ms() + (ttl_secs as i64) * 1000;
-self.blocking(move |c| {
+        self.blocking(move |c| {
             // A PC may only have one live pairing code. Stale codes from an
             // earlier pairing (or an expired mint) would otherwise collide
             // with this INSERT on the `pairing_code` PRIMARY KEY — pairing
@@ -138,7 +138,7 @@ self.blocking(move |c| {
     /// Returns the PC device_id bound to a pairing code if it is valid
     /// (exists, not expired, not used).
     pub async fn take_pairing_code(&self, code: String) -> Result<Option<String>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<(String, i64, i64)> = c
                 .query_row(
                     "SELECT pc_device_id, expires_at, used FROM pairing_codes \
@@ -156,7 +156,7 @@ self.blocking(move |c| {
     }
 
     pub async fn mark_pairing_code_used(&self, code: String) -> Result<()> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             c.execute(
                 "UPDATE pairing_codes SET used = 1 WHERE pairing_code = ?1",
                 params![code],
@@ -168,7 +168,7 @@ self.blocking(move |c| {
 
     pub async fn expire_pairing_codes(&self) -> Result<()> {
         let now = now_ms();
-self.blocking(move |c| {
+        self.blocking(move |c| {
             c.execute(
                 "DELETE FROM pairing_codes WHERE expires_at < ?1 OR used = 1",
                 params![now],
@@ -187,13 +187,19 @@ self.blocking(move |c| {
         phone_device_id: String,
         pc_x25519_pubkey: String,
     ) -> Result<()> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             c.execute(
                 "INSERT INTO pairings \
                  (pairing_id, pc_device_id, phone_device_id, created_at, bound, account_id, \
                   pc_x25519_pubkey) \
                  VALUES (?1, ?2, ?3, ?4, 0, NULL, ?5)",
-                params![pairing_id, pc_device_id, phone_device_id, now_ms(), pc_x25519_pubkey],
+                params![
+                    pairing_id,
+                    pc_device_id,
+                    phone_device_id,
+                    now_ms(),
+                    pc_x25519_pubkey
+                ],
             )?;
             Ok(())
         })
@@ -202,7 +208,7 @@ self.blocking(move |c| {
 
     /// True if `a` and `b` are paired together (either order).
     pub async fn pairing_for(&self, a: String, b: String) -> Result<Option<(String, String)>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<(String, String)> = c
                 .query_row(
                     "SELECT pc_device_id, phone_device_id FROM pairings \
@@ -243,10 +249,7 @@ self.blocking(move |c| {
     /// Used to route advisory `peer_session_reset` notices, which carry no
     /// explicit target: the relay delivers them to the sender's newest
     /// pairing partner.
-    pub async fn latest_pairing_partner_for(
-        &self,
-        device_id: String,
-    ) -> Result<Option<String>> {
+    pub async fn latest_pairing_partner_for(&self, device_id: String) -> Result<Option<String>> {
         self.blocking(move |c| {
             let row: Option<String> = c
                 .query_row(
@@ -307,7 +310,7 @@ self.blocking(move |c| {
         &self,
         device_id: String,
     ) -> Result<Option<(String, String, String)>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<(String, String, String)> = c
                 .query_row(
                     "SELECT pairing_id, pc_device_id, phone_device_id FROM pairings \
@@ -323,7 +326,7 @@ self.blocking(move |c| {
 
     /// The partner device_id for a paired device, if any.
     pub async fn partner_of(&self, device_id: String) -> Result<Option<String>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<(String, String)> = c
                 .query_row(
                     "SELECT pc_device_id, phone_device_id FROM pairings \
@@ -338,7 +341,7 @@ self.blocking(move |c| {
     }
 
     pub async fn bind_pairing(&self, pairing_id: String, account_id: String) -> Result<()> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             c.execute(
                 "UPDATE pairings SET bound = 1, account_id = ?2 WHERE pairing_id = ?1",
                 params![pairing_id, account_id],
@@ -351,7 +354,7 @@ self.blocking(move |c| {
     // ---- accounts / subscriptions ----
 
     pub async fn account_by_token(&self, auth_token: String) -> Result<Option<String>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<String> = c
                 .query_row(
                     "SELECT account_id FROM accounts WHERE auth_token = ?1",
@@ -369,7 +372,7 @@ self.blocking(move |c| {
         &self,
         account_id: String,
     ) -> Result<Option<(bool, Option<String>, i64)>> {
-self.blocking(move |c| {
+        self.blocking(move |c| {
             let row: Option<(i64, Option<String>, i64)> = c
                 .query_row(
                     "SELECT active, plan, expires_at FROM subscriptions WHERE account_id = ?1",
@@ -505,10 +508,7 @@ self.blocking(move |c| {
     }
 
     /// `(code, issued_at, attempts, consumed)` for the email's in-flight code.
-    pub async fn login_code(
-        &self,
-        email: String,
-    ) -> Result<Option<(String, i64, i32, i32)>> {
+    pub async fn login_code(&self, email: String) -> Result<Option<(String, i64, i32, i32)>> {
         self.blocking(move |c| {
             let row: Option<(String, i64, i32, i32)> = c
                 .query_row(
@@ -606,7 +606,9 @@ mod tests {
     #[tokio::test]
     async fn migrations_and_pairing_code_roundtrip() {
         let db = Db::open_in_memory().unwrap();
-        db.register_device("pc-1".into(), "pk".into()).await.unwrap();
+        db.register_device("pc-1".into(), "pk".into())
+            .await
+            .unwrap();
         assert!(db.device_exists("pc-1".into()).await.unwrap());
         assert!(!db.device_exists("unknown".into()).await.unwrap());
 
@@ -636,8 +638,18 @@ mod tests {
             db.partner_of("ph".into()).await.unwrap().as_deref(),
             Some("pc")
         );
-        assert!(db.pairing_for("pc".into(), "ph".into()).await.unwrap().is_some());
-        assert!(db.pairing_for("pc".into(), "other".into()).await.unwrap().is_none());
+        assert!(
+            db.pairing_for("pc".into(), "ph".into())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            db.pairing_for("pc".into(), "other".into())
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

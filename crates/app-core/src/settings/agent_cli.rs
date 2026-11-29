@@ -10,6 +10,115 @@ use workspace_model::{
 
 /// npm package backing the DeepSeek Harness `dsh` CLI.
 pub const DSH_NPM_PACKAGE: &str = "@deepseek-ai/dsh";
+pub const CODEX_BACKEND_ENV: &str = "KODEX_CODEX_BACKEND";
+/// Temporarily pinned because npm `0.169.0` did not publish its platform
+/// optional dependencies. Switch back to `@latest` once those packages exist.
+pub const CODEX_NPM_PACKAGE: &str = "@openai/codex@0.168.0";
+
+/// Select the direct app-server backend only for the built-in Codex identity.
+/// The default and explicit `acp` value preserve the legacy adapter. Custom
+/// ACP commands never pass an AgentCliId here and therefore cannot opt in by
+/// sharing a command-name substring with Codex.
+pub fn codex_app_server_config_for_agent(
+    agent: AgentCliId,
+    binary_path: PathBuf,
+    replay_history: bool,
+) -> Result<Option<acp_core::CodexAppServerSessionConfig>> {
+    let enabled =
+        codex_app_server_enabled(agent, std::env::var(CODEX_BACKEND_ENV).ok().as_deref())?;
+    if !enabled {
+        return Ok(None);
+    }
+    Ok(Some(direct_codex_config(binary_path, replay_history)))
+}
+
+/// Resolve direct Codex config for a local built-in launch. An explicit custom
+/// ACP command is preserved unless it exactly matches the current built-in
+/// Codex command; substring matching is intentionally not sufficient.
+pub fn codex_app_server_config_for_local_launch(
+    agent: AgentCliId,
+    agent_command: &str,
+    paths: &AppPaths,
+    replay_history: bool,
+) -> Result<Option<acp_core::CodexAppServerSessionConfig>> {
+    if agent != AgentCliId::CodexAcp {
+        return Ok(None);
+    }
+    let Some(builtin) = command_for_agent_with_paths(AgentCliId::CodexAcp, paths) else {
+        return Ok(None);
+    };
+    if !codex_builtin_command_matches(agent_command, &builtin) {
+        return Ok(None);
+    }
+    codex_app_server_config_for_agent(agent, super::codex_binary_path(paths), replay_history)
+}
+
+/// Remote bootstrap already resolved and verified the remote binary path. The
+/// bridge shell-parses the quoted path before building the SSH command.
+pub fn codex_app_server_config_for_remote_launch(
+    agent: AgentCliId,
+    remote_agent_command: &str,
+    replay_history: bool,
+) -> Result<Option<acp_core::CodexAppServerSessionConfig>> {
+    if !codex_app_server_enabled_for_agent(agent)? {
+        return Ok(None);
+    }
+    Ok(Some(direct_codex_config(
+        PathBuf::from(remote_agent_command),
+        replay_history,
+    )))
+}
+
+pub fn codex_app_server_config_for_launch(
+    agent: AgentCliId,
+    agent_command: &str,
+    paths: &AppPaths,
+    is_remote: bool,
+    replay_history: bool,
+) -> Result<Option<acp_core::CodexAppServerSessionConfig>> {
+    if is_remote {
+        codex_app_server_config_for_remote_launch(agent, agent_command, replay_history)
+    } else {
+        codex_app_server_config_for_local_launch(agent, agent_command, paths, replay_history)
+    }
+}
+
+pub fn codex_app_server_enabled_for_agent(agent: AgentCliId) -> Result<bool> {
+    codex_app_server_enabled(agent, std::env::var(CODEX_BACKEND_ENV).ok().as_deref())
+}
+
+fn codex_builtin_command_matches(agent_command: &str, builtin_command: &str) -> bool {
+    agent_command.trim() == builtin_command.trim()
+}
+
+fn direct_codex_config(
+    binary_path: PathBuf,
+    replay_history: bool,
+) -> acp_core::CodexAppServerSessionConfig {
+    acp_core::CodexAppServerSessionConfig {
+        binary_path: binary_path.to_string_lossy().into_owned(),
+        expected_version: "latest".to_string(),
+        expected_revision: codex_app_server_bridge::CODEX_APP_SERVER_REVISION.to_string(),
+        replay_history,
+        extra_args: Vec::new(),
+    }
+}
+
+fn codex_app_server_enabled(agent: AgentCliId, value: Option<&str>) -> Result<bool> {
+    if agent != AgentCliId::CodexAcp {
+        return Ok(false);
+    }
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        // app-server is the default Codex backend; the gate remains as an
+        // explicit rollback to the bundled legacy adapter.
+        None => Ok(true),
+        Some(value) if value.eq_ignore_ascii_case("acp") => Ok(false),
+        Some(value) if value.eq_ignore_ascii_case("app-server") => Ok(true),
+        Some(other) => {
+            anyhow::bail!("Unsupported {CODEX_BACKEND_ENV}={other}; expected `acp` or `app-server`")
+        }
+    }
+}
 
 fn npm_program() -> &'static str {
     if cfg!(windows) { "npm.cmd" } else { "npm" }
@@ -109,6 +218,163 @@ fn npm_view_command() -> Command {
     }
 
     command
+}
+
+/// npm global prefix, resolved with the augmented GUI PATH.
+pub fn npm_global_prefix() -> Option<PathBuf> {
+    let output = npm_view_command().args(["prefix", "-g"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let prefix = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!prefix.is_empty()).then(|| PathBuf::from(prefix))
+}
+
+/// Resolve the npm-installed Codex CLI. Prefer a real executable over the
+/// npm shim; the app-server bridge cannot spawn a `.cmd` wrapper directly.
+pub fn codex_npm_binary_path() -> Option<PathBuf> {
+    codex_binary_in_npm_prefix(&npm_global_prefix()?)
+}
+
+/// Pure prefix-to-binary resolution used by the live resolver and tests.
+/// The npm shim (`codex.cmd` / JS wrapper) is not spawnable by the stdio
+/// bridge, so resolve the platform package's native executable.
+pub fn codex_binary_in_npm_prefix(prefix: &Path) -> Option<PathBuf> {
+    let node_modules = if cfg!(windows) {
+        prefix.join("node_modules")
+    } else {
+        prefix.join("lib").join("node_modules")
+    };
+    if let Some(binary) = codex_native_binary_in_node_modules(&node_modules) {
+        return Some(binary);
+    }
+    // Volta keeps user-installed packages outside npm's prefix:
+    // <volta>/tools/image/packages/@openai/codex/node_modules/@openai/...
+    if let Some(volta_packages) = prefix
+        .parent()
+        .and_then(Path::parent)
+        .map(|image| image.join("packages"))
+    {
+        if let Some(binary) = codex_native_binary_in_node_modules(
+            &volta_packages
+                .join("@openai")
+                .join("codex")
+                .join("node_modules"),
+        ) {
+            return Some(binary);
+        }
+    }
+    if cfg!(windows) {
+        None
+    } else {
+        let shim = prefix.join("bin").join("codex");
+        shim.is_file().then_some(shim)
+    }
+}
+
+fn codex_native_binary_in_node_modules(node_modules: &Path) -> Option<PathBuf> {
+    let platform = if cfg!(target_os = "windows") {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let package = format!("codex-{platform}-{arch}");
+    [
+        node_modules.join("@openai").join(&package),
+        node_modules
+            .join("@openai")
+            .join("codex")
+            .join("node_modules")
+            .join("@openai")
+            .join(&package),
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_dir())
+    .and_then(|dir| find_native_codex(&dir))
+}
+
+fn find_native_codex(dir: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_native_codex(&path) {
+                return Some(found);
+            }
+            continue;
+        }
+        let name = path.file_name().and_then(|name| name.to_str())?;
+        if name == "codex.exe" || (name == "codex" && !cfg!(windows)) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Diagnostics-only PATH lookup. Launch/detection still requires the npm
+/// global prefix so an unrelated manual `codex` cannot masquerade as the
+/// managed install.
+pub fn codex_on_path() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["codex.exe", "codex.cmd", "codex"]
+    } else {
+        &["codex"]
+    };
+    search_paths()
+        .iter()
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Run `npm install -g @openai/codex@latest` and verify the installed binary.
+pub fn install_codex_from_npm() -> std::result::Result<String, String> {
+    let output = npm_view_command()
+        .args(["install", "-g", CODEX_NPM_PACKAGE])
+        .output()
+        .map_err(|error| {
+            format!("Cannot start npm to install Codex. Install Node.js/npm and retry: {error}")
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let details = if stderr.is_empty() { stdout } else { stderr };
+        return Err(format!(
+            "npm install -g {CODEX_NPM_PACKAGE} failed: {}",
+            if details.is_empty() {
+                "no output".to_string()
+            } else {
+                details
+            }
+        ));
+    }
+    let binary = codex_npm_binary_path().ok_or_else(|| {
+        format!(
+            "npm reported success but no codex executable was found under the npm global prefix ({}).",
+            npm_global_prefix()
+                .map(|prefix| prefix.display().to_string())
+                .unwrap_or_else(|| "unknown prefix".to_string())
+        )
+    })?;
+    let mut version_command =
+        acp_core::runtime::process::spawn_command(&binary, &["--version".to_string()]);
+    acp_core::runtime::process::hide_console_window(&mut version_command);
+    let version = version_command
+        .output()
+        .map_err(|error| format!("Installed Codex cannot run --version: {error}"))?;
+    if !version.status.success() {
+        return Err(format!(
+            "Installed Codex at {} failed `--version`.",
+            binary.display()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&version.stdout).trim().to_string())
 }
 
 /// Query the npm registry for the latest published `dsh` version.
@@ -283,6 +549,7 @@ pub fn detect_agent(agent: AgentCliId) -> AgentCliStatus {
         selected: false,
         current_version: None,
         latest_version: None,
+        error: None,
     }
 }
 
@@ -299,6 +566,7 @@ pub fn detect_agent_with_paths(paths: &AppPaths, agent: AgentCliId) -> AgentCliS
             selected: false,
             current_version: None,
             latest_version: None,
+            error: None,
         };
     }
     if agent != AgentCliId::CodexAcp {
@@ -306,18 +574,80 @@ pub fn detect_agent_with_paths(paths: &AppPaths, agent: AgentCliId) -> AgentCliS
     }
 
     let definition = definition(agent).expect("supported agent id");
-    let binary_path = codex_acp_binary_path(paths);
-    let detected_path = binary_path.is_file().then_some(binary_path);
+    let direct = codex_app_server_enabled(agent, std::env::var(CODEX_BACKEND_ENV).ok().as_deref())
+        .unwrap_or(false);
+    if !direct {
+        let binary_path = codex_acp_binary_path(paths);
+        let detected_path = binary_path.is_file().then_some(binary_path);
+        return AgentCliStatus {
+            id: definition.id,
+            label: definition.label.to_string(),
+            binary: binary_name(definition.binary),
+            installed: detected_path.is_some(),
+            detected_path,
+            selected: false,
+            current_version: None,
+            latest_version: None,
+            error: None,
+        };
+    }
+
+    let (detected_path, current_version, error) = match npm_global_prefix() {
+        None => (
+            None,
+            None,
+            Some(
+                "Node.js/npm was not found. Install Node.js, then run `npm install -g @openai/codex@latest`."
+                    .to_string(),
+            ),
+        ),
+        Some(prefix) => match codex_binary_in_npm_prefix(&prefix) {
+            None => (
+                None,
+                None,
+                Some(format!(
+                    "Codex is not installed in the npm global prefix ({}). Run `npm install -g @openai/codex@latest`.",
+                    prefix.display()
+                )),
+            ),
+            Some(binary) => match codex_version_at(&binary) {
+                Some(version) => (Some(binary), Some(version), None),
+                None => (
+                    Some(binary.clone()),
+                    None,
+                    Some(format!(
+                        "Codex at {} is installed but did not answer `--version`; reinstall with `npm install -g @openai/codex@latest`.",
+                        binary.display()
+                    )),
+                ),
+            },
+        },
+    };
     AgentCliStatus {
         id: definition.id,
         label: definition.label.to_string(),
-        binary: binary_name(definition.binary),
+        binary: binary_name("codex"),
         installed: detected_path.is_some(),
         detected_path,
         selected: false,
-        current_version: None,
+        current_version,
         latest_version: None,
+        error,
     }
+}
+
+fn codex_version_at(binary: &Path) -> Option<String> {
+    // Do not use a bare Command here: this probe runs from desktop startup /
+    // settings snapshots and a console-subsystem executable can otherwise
+    // flash a window even though it is the native Codex binary.
+    let mut command = acp_core::runtime::process::spawn_command(binary, &["--version".to_string()]);
+    acp_core::runtime::process::hide_console_window(&mut command);
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
 }
 
 pub(super) fn agent_statuses(paths: &AppPaths, selected_agent: AgentCliId) -> Vec<AgentCliStatus> {
@@ -375,6 +705,34 @@ fn definition_for_label(label: &str) -> Option<&'static AgentCliDefinition> {
     })
 }
 
+fn codex_thread_config_env() -> (String, String) {
+    let mut config = serde_json::json!({
+        "base_instructions": super::CODEX_ACP_BASE_INSTRUCTIONS,
+        "config": {
+            "tools": {
+                "experimental_request_user_input": { "enabled": true }
+            },
+            "memories": {
+                "generate_memories": false,
+                "use_memories": false
+            }
+        }
+    });
+    if let Ok(developer) = std::env::var("KODEX_CODEX_DEVELOPER_INSTRUCTIONS")
+        && !developer.trim().is_empty()
+    {
+        config["developer_instructions"] = serde_json::Value::String(developer);
+    }
+    ("KODEX_CODEX_THREAD_CONFIG".to_string(), config.to_string())
+}
+
+fn codex_home_env(paths: &AppPaths) -> (String, String) {
+    (
+        CODEX_HOME_ENV.to_string(),
+        paths.root().to_string_lossy().into_owned(),
+    )
+}
+
 pub fn agent_env_for_command(command: &str, paths: &AppPaths) -> Vec<(String, String)> {
     if is_claude_agent_acp_command(command) {
         return claude_agent_acp_env(paths);
@@ -384,7 +742,14 @@ pub fn agent_env_for_command(command: &str, paths: &AppPaths) -> Vec<(String, St
         return Vec::new();
     }
     if load_app_settings(paths).codex_connection_mode == CodexConnectionMode::Default {
-        return Vec::new();
+        let mut env = vec![codex_home_env(paths), codex_thread_config_env()];
+        // The bridge needs each provider's protocol to decide whether the
+        // app-server should receive a bare native model or a qualified BYOK
+        // slug. New sessions in Default mode previously omitted this map.
+        if let Some(provider_map) = super::codex_model_provider_map_env(paths) {
+            env.push(provider_map);
+        }
+        return env;
     }
 
     let _ = refresh_codex_acp_config_for_launch(paths);
@@ -403,6 +768,8 @@ pub fn agent_env_for_command(command: &str, paths: &AppPaths) -> Vec<(String, St
     if let Some(provider_map) = provider_map {
         env.push(provider_map);
     }
+    env.push(codex_home_env(paths));
+    env.push(codex_thread_config_env());
     env
 }
 
@@ -412,14 +779,15 @@ pub fn remote_agent_env_for_command(
     remote_home: Option<&str>,
 ) -> Vec<(String, String)> {
     let mut env = agent_env_for_command(command, paths);
-    if is_codex_acp_command(command)
-        && load_app_settings(paths).codex_connection_mode != CodexConnectionMode::Default
-    {
-        ensure_codex_proxy_from_provider_key_env(&env);
+    if is_codex_acp_command(command) {
+        env.retain(|(name, _)| name != CODEX_HOME_ENV);
         if let Some(codex_home) = remote_home.and_then(remote_codex_home) {
             env.push((CODEX_HOME_ENV.to_string(), codex_home));
         }
-        scrub_remote_codex_provider_key_env(&mut env);
+        if load_app_settings(paths).codex_connection_mode != CodexConnectionMode::Default {
+            ensure_codex_proxy_from_provider_key_env(&env);
+            scrub_remote_codex_provider_key_env(&mut env, paths);
+        }
     }
     env
 }
@@ -495,8 +863,29 @@ pub fn is_codex_acp_command(command: &str) -> bool {
     command.contains("codex-acp") || command.contains("kodex-acp")
 }
 
-fn scrub_remote_codex_provider_key_env(env: &mut [(String, String)]) {
+/// Structured built-in Codex identity for already-launched sessions. Unlike
+/// the legacy substring helper, an arbitrary custom ACP command named
+/// `codex-acp-custom` is not treated as Kodex's built-in Codex backend.
+pub fn is_builtin_codex_command(command: &str, paths: &AppPaths) -> bool {
+    let command = command.trim();
+    command_for_agent_with_paths(AgentCliId::CodexAcp, paths)
+        .is_some_and(|builtin| command == builtin.trim())
+        || command == codex_binary_path(paths).to_string_lossy()
+}
+
+fn scrub_remote_codex_provider_key_env(env: &mut [(String, String)], paths: &AppPaths) {
     for (name, value) in env {
+        // Native Responses providers connect from the remote Codex process
+        // directly to their upstream, so their real key must remain in env_key.
+        if custom_provider_entries(paths)
+            .into_iter()
+            .any(|(provider, entry)| {
+                entry.protocol == Some(CustomProviderProtocol::Responses)
+                    && env_key_for_provider(&provider) == *name
+            })
+        {
+            continue;
+        }
         if matches!(
             name.as_str(),
             BYOK_API_KEY_ENV
@@ -539,7 +928,7 @@ fn scrub_codex_config_api_keys(doc: &mut DocumentMut) {
     };
     for (_, provider) in providers.iter_mut() {
         if let Some(table) = provider.as_table_like_mut() {
-            table.insert("api_key", value("kodex-proxy"));
+            table.remove("api_key");
         }
     }
 }
@@ -868,7 +1257,130 @@ fn shell_quote_path(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_version_token;
+    use super::{
+        AgentCliId, agent_env_for_command, codex_app_server_enabled, codex_binary_in_npm_prefix,
+        codex_builtin_command_matches, command_for_agent_with_paths, direct_codex_config,
+        is_builtin_codex_command, parse_version_token,
+    };
+    use crate::AppPaths;
+    use std::path::PathBuf;
+
+    #[test]
+    fn npm_prefix_resolves_codex_without_bundled_resources() {
+        let root =
+            std::env::temp_dir().join(format!("kodex-codex-npm-prefix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let node_modules = if cfg!(windows) {
+            root.join("node_modules")
+        } else {
+            root.join("lib").join("node_modules")
+        };
+        let platform = if cfg!(target_os = "windows") {
+            "win32"
+        } else if cfg!(target_os = "macos") {
+            "darwin"
+        } else {
+            "linux"
+        };
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x64"
+        };
+        let bin = node_modules
+            .join("@openai")
+            .join(format!("codex-{platform}-{arch}"))
+            .join("vendor")
+            .join("test-triple")
+            .join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let binary = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        std::fs::write(&binary, b"codex").unwrap();
+        assert_eq!(codex_binary_in_npm_prefix(&root), Some(binary));
+        assert_eq!(codex_binary_in_npm_prefix(&root.join("missing")), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn codex_launch_env_carries_thread_scoped_instructions_and_features() {
+        let root =
+            std::env::temp_dir().join(format!("kodex-codex-thread-config-{}", std::process::id()));
+        let paths = AppPaths::from_root(root);
+        let env = agent_env_for_command("codex-acp", &paths);
+        let (_, home) = env
+            .iter()
+            .find(|(name, _)| name == "CODEX_HOME")
+            .expect("CODEX_HOME env");
+        assert_eq!(home, &paths.root().to_string_lossy());
+        let (_, raw) = env
+            .iter()
+            .find(|(name, _)| name == "KODEX_CODEX_THREAD_CONFIG")
+            .expect("thread config env");
+        let config: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert!(
+            config["base_instructions"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+        assert_eq!(
+            config["config"]["tools"]["experimental_request_user_input"]["enabled"],
+            true
+        );
+        assert_eq!(config["config"]["memories"]["use_memories"], false);
+        assert_eq!(config["config"]["memories"]["generate_memories"], false);
+    }
+
+    #[test]
+    fn builtin_codex_identity_does_not_match_custom_substrings() {
+        let root =
+            std::env::temp_dir().join(format!("kodex-codex-identity-{}", std::process::id()));
+        let paths = AppPaths::from_root(root);
+        let builtin = command_for_agent_with_paths(AgentCliId::CodexAcp, &paths).unwrap();
+        assert!(is_builtin_codex_command(&builtin, &paths));
+        assert!(!is_builtin_codex_command(
+            "/custom/bin/codex-acp-custom --acp",
+            &paths
+        ));
+        assert!(!is_builtin_codex_command("codex-acp", &paths));
+    }
+
+    #[test]
+    fn codex_backend_defaults_to_app_server_and_keeps_acp_rollback() {
+        assert!(codex_app_server_enabled(AgentCliId::CodexAcp, None).unwrap());
+        assert!(!codex_app_server_enabled(AgentCliId::CodexAcp, Some("acp")).unwrap());
+        assert!(codex_app_server_enabled(AgentCliId::CodexAcp, Some("app-server")).unwrap());
+        assert!(!codex_app_server_enabled(AgentCliId::ClaudeAgentAcp, Some("app-server")).unwrap());
+        assert!(codex_app_server_enabled(AgentCliId::CodexAcp, Some("unknown")).is_err());
+    }
+
+    #[test]
+    fn app_server_config_uses_latest_version_contract_and_pinned_protocol_revision() {
+        let expected = if cfg!(windows) {
+            "C:\\Kodex\\codex.exe"
+        } else {
+            "/opt/kodex/codex"
+        };
+        let config = direct_codex_config(PathBuf::from(expected), true);
+        assert_eq!(config.binary_path, expected);
+        assert_eq!(config.expected_version, "latest");
+        assert_eq!(
+            config.expected_revision,
+            "e363b08c9175ac1cbe5893615dd2cb9ddf95043b"
+        );
+        assert!(config.replay_history);
+    }
+
+    #[test]
+    fn custom_acp_command_does_not_match_builtin_codex_launch() {
+        assert!(codex_builtin_command_matches(
+            " CODEX_HOME=/tmp/kodex /tmp/kodex/bin/codex-acp ",
+            "CODEX_HOME=/tmp/kodex /tmp/kodex/bin/codex-acp"
+        ));
+        assert!(!codex_builtin_command_matches(
+            "/custom/codex-acp",
+            "/tmp/kodex/bin/codex-acp"
+        ));
+    }
 
     #[test]
     fn parses_bare_and_prefixed_versions() {

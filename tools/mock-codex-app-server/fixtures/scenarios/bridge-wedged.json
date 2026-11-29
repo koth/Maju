@@ -1,0 +1,20 @@
+{
+  "name": "bridge-wedged",
+  "description": "Initialize is never answered; shutdown must still terminate the child and unblock startup.",
+  "steps": [
+    {
+      "name": "initialize-no-reply",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": []
+    },
+    {
+      "name": "never",
+      "expect": {"kind": "request", "method": "never"},
+      "send": []
+    }
+  ]
+}

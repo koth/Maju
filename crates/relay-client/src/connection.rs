@@ -10,14 +10,12 @@
 
 use anyhow::{Context, Result};
 use futures::{SinkExt, StreamExt};
-use relay_protocol::{
-    EncryptedEnvelope, Envelope, Message, PeerSessionReset,
-};
+use relay_protocol::{EncryptedEnvelope, Envelope, Message, PeerSessionReset};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::Connector;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
 use uuid::Uuid;
 
 use crate::crypto::{SessionKey, decrypt, encrypt};
@@ -362,8 +360,10 @@ impl<T: RelayTransport> RelayConnection<T> {
             }
         }
         self.session_reset_sent_at = Some(Instant::now());
-        let envelope = match Envelope::from_message(None, &Message::PeerSessionReset(PeerSessionReset {}))
-        {
+        let envelope = match Envelope::from_message(
+            None,
+            &Message::PeerSessionReset(PeerSessionReset {}),
+        ) {
             Ok(env) => env,
             Err(e) => {
                 tracing::debug!(target: "remote_control", error = %e, "session reset encode failed");
@@ -438,9 +438,7 @@ fn split_encrypted_envelope(enc: &EncryptedEnvelope) -> Result<Vec<String>> {
         return Ok(vec![single]);
     }
 
-    let ciphertext = enc
-        .ciphertext_bytes()
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let ciphertext = enc.ciphertext_bytes().map_err(|e| anyhow::anyhow!("{e}"))?;
     let emit_b64 = enc.ciphertext_b64.is_some();
     let chunk_id = Uuid::new_v4().to_string();
     let total = ciphertext.chunks(CHUNK_PAYLOAD_BYTES).count() as u32;
@@ -467,7 +465,9 @@ fn split_encrypted_envelope(enc: &EncryptedEnvelope) -> Result<Vec<String>> {
 /// tests. Returns the `ws://127.0.0.1:PORT` URL to dial.
 pub async fn spawn_mock_relay<F>(on_envelope: F) -> Result<String>
 where
-    F: Fn(Envelope) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Envelope>> + Send>>
+    F: Fn(
+            Envelope,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Envelope>> + Send>>
         + Send
         + Sync
         + 'static,
@@ -538,7 +538,9 @@ pub async fn dial_plain(
 ) -> Result<RelayConnection<WsTransport<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>>
 {
     let (ws, _response) = if insecure {
-        dial_tls_insecure(url).await.context("dial relay (insecure TLS)")?
+        dial_tls_insecure(url)
+            .await
+            .context("dial relay (insecure TLS)")?
     } else {
         tokio_tungstenite::connect_async(url)
             .await
@@ -630,7 +632,9 @@ mod tests {
         let url = spawn_mock_relay(|envelope| Box::pin(async move { Some(envelope) }))
             .await
             .unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
 
         let request_id = Uuid::new_v4();
         let envelope = Envelope::from_message(
@@ -657,15 +661,15 @@ mod tests {
                 if matches!(envelope.into_message().ok(), Some(Message::DeviceAuth(_))) {
                     Some(
                         Envelope::from_message(
-            None,
-            &Message::DeviceAuth(DeviceAuth {
-                device_id: "relay-ack".to_string(),
-                device_pubkey: None,
-                signature: String::new(),
-                timestamp_ms: 0,
-            }),
-        )
-        .unwrap(),
+                            None,
+                            &Message::DeviceAuth(DeviceAuth {
+                                device_id: "relay-ack".to_string(),
+                                device_pubkey: None,
+                                signature: String::new(),
+                                timestamp_ms: 0,
+                            }),
+                        )
+                        .unwrap(),
                     )
                 } else {
                     None
@@ -674,7 +678,9 @@ mod tests {
         })
         .await
         .unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
         conn.authenticate("dev-pc", None, "sig-b64", 1_700_000_000_000)
             .await
             .expect("auth handshake succeeds");
@@ -683,8 +689,12 @@ mod tests {
 
     #[tokio::test]
     async fn recv_returns_none_on_clean_close() {
-        let url = spawn_mock_relay(|_| Box::pin(async move { None })).await.unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let url = spawn_mock_relay(|_| Box::pin(async move { None }))
+            .await
+            .unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
         let request_id = Uuid::new_v4();
         let envelope = Envelope::from_message(
             Some(request_id),
@@ -701,7 +711,9 @@ mod tests {
         // Both endpoints share a session key; the relay forwards ciphertext
         // unchanged. Proves encrypt -> relay -> decrypt recovers the envelope.
         let url = spawn_passthrough_relay().await.unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
         let key = SessionKey::derive(b"pairing-secret", b"kodex-relay-salt");
         conn.install_session_key(key.clone(), "dev-phone".to_string(), false);
 
@@ -728,7 +740,9 @@ mod tests {
         // parse -> resolve-b64 -> decrypt recovers the envelope, including a
         // payload large enough to require chunked fragments.
         let url = spawn_passthrough_relay().await.unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
         let key = SessionKey::derive(b"pairing-secret", b"kodex-relay-salt");
         conn.install_session_key(key.clone(), "dev-phone".to_string(), true);
 
@@ -759,7 +773,9 @@ mod tests {
         // failing with `decode encrypted envelope: missing field
         // to_device_id` and tearing the driver down.
         let url = spawn_passthrough_relay().await.unwrap();
-        let mut conn = dial_plain(&url, Duration::from_secs(30), false).await.unwrap();
+        let mut conn = dial_plain(&url, Duration::from_secs(30), false)
+            .await
+            .unwrap();
         // First frame goes out plaintext (no key yet), echoes back plaintext.
         let heartbeat = Envelope::from_message(None, &Message::Heartbeat).unwrap();
         conn.send_envelope(&heartbeat).await.unwrap();

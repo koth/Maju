@@ -1124,6 +1124,143 @@ fn non_mcp_tool_names_are_untouched_by_classification() {
 }
 
 #[test]
+fn neutral_shell_policy_matches_plan_build_and_full_access_rules() {
+    let root = if cfg!(windows) {
+        r"C:\work\project"
+    } else {
+        "/work/project"
+    };
+    assert_eq!(
+        evaluate_shell_command_policy("Plan", root, "git status"),
+        ShellPolicyDecision::Allow
+    );
+    assert_eq!(
+        evaluate_shell_command_policy("Plan", root, "printf x > src/main.rs"),
+        ShellPolicyDecision::Ask
+    );
+    assert_eq!(
+        evaluate_shell_command_policy("Build", root, "cargo test"),
+        ShellPolicyDecision::Allow
+    );
+    assert_eq!(
+        evaluate_shell_command_policy("Build", root, "printf x > src/main.rs"),
+        ShellPolicyDecision::GuideApplyPatch
+    );
+    assert_eq!(
+        evaluate_shell_command_policy("full-access", root, "rm -f binary.bin"),
+        ShellPolicyDecision::Ask
+    );
+}
+
+#[test]
+fn neutral_shell_policy_matches_legacy_write_corpus() {
+    let root = if cfg!(windows) {
+        r"C:\work\project"
+    } else {
+        "/work/project"
+    };
+    let cases = [
+        (
+            "echo hi > src/main.rs",
+            ShellPolicyDecision::GuideApplyPatch,
+        ),
+        (
+            "cat > src/main.rs <<'EOF'\nhello\nEOF",
+            ShellPolicyDecision::GuideApplyPatch,
+        ),
+        (
+            "python3 -c \"open('src/main.rs','w').write('x')\"",
+            ShellPolicyDecision::GuideApplyPatch,
+        ),
+        (
+            "node -e \"require('fs').writeFileSync('src/main.rs','x')\"",
+            ShellPolicyDecision::GuideApplyPatch,
+        ),
+        ("echo hi | tee src/main.rs", ShellPolicyDecision::Ask),
+        ("sed -i 's/a/b/' src/main.rs", ShellPolicyDecision::Ask),
+        (
+            "printf x >> src/main.rs",
+            ShellPolicyDecision::GuideApplyPatch,
+        ),
+        ("cargo fmt", ShellPolicyDecision::Allow),
+        ("npm install", ShellPolicyDecision::Allow),
+        ("rm -f binary.bin", ShellPolicyDecision::Ask),
+        ("mv src/a.rs src/b.rs", ShellPolicyDecision::GuideApplyPatch),
+        ("cp src/a.rs src/b.rs", ShellPolicyDecision::GuideApplyPatch),
+        (
+            "apply_patch <<'PATCH'\n*** Begin Patch\n*** End Patch\nPATCH",
+            ShellPolicyDecision::Allow,
+        ),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(
+            evaluate_shell_command_policy("Build", root, command),
+            expected,
+            "{command}"
+        );
+    }
+    assert_eq!(
+        evaluate_shell_command_policy("Plan", root, "git status"),
+        ShellPolicyDecision::Allow
+    );
+    assert_eq!(
+        evaluate_shell_command_policy("Plan", root, "cargo fmt"),
+        ShellPolicyDecision::Ask
+    );
+}
+
+#[test]
+fn neutral_permission_view_matches_command_and_file_policy() {
+    let root = if cfg!(windows) {
+        r"C:\work\project"
+    } else {
+        "/work/project"
+    };
+    let raw = json!({"command": "printf x > src/main.rs"});
+    let command = PermissionRequestView {
+        tool_kind: Some("execute"),
+        title: "printf x > src/main.rs",
+        raw_input: Some(&raw),
+        paths: &[],
+    };
+    assert_eq!(
+        evaluate_permission_view("Build", root, &command),
+        ShellPolicyDecision::GuideApplyPatch
+    );
+
+    let inside = vec![format!("{root}/src/main.rs")];
+    let inside_view = PermissionRequestView {
+        tool_kind: Some("edit"),
+        title: "file change",
+        raw_input: None,
+        paths: &inside,
+    };
+    assert_eq!(
+        evaluate_permission_view("Build", root, &inside_view),
+        ShellPolicyDecision::Allow
+    );
+    assert_eq!(
+        evaluate_permission_view("Plan", root, &inside_view),
+        ShellPolicyDecision::Ask
+    );
+    let outside = vec![if cfg!(windows) {
+        r"C:\tmp\outside.rs".to_string()
+    } else {
+        "/tmp/outside.rs".to_string()
+    }];
+    let outside_view = PermissionRequestView {
+        tool_kind: Some("edit"),
+        title: "file change",
+        raw_input: None,
+        paths: &outside,
+    };
+    assert_eq!(
+        evaluate_permission_view("Build", root, &outside_view),
+        ShellPolicyDecision::Ask
+    );
+}
+
+#[test]
 fn mcp_leaf_tool_name_strips_namespace_and_server_segments() {
     assert_eq!(
         mcp_leaf_tool_name("mcp__playwright-mcp__browser_take_screenshot"),

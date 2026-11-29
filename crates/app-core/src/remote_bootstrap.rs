@@ -22,6 +22,10 @@ pub struct RemoteAgentBootstrapRequest<'a> {
     pub remote_path: &'a str,
     pub ssh_password: Option<&'a str>,
     pub agent_cli: AgentCliId,
+    /// Select the native Codex app-server archive instead of the legacy ACP
+    /// adapter. Supplied by app-core from the explicit backend gate so this
+    /// module never reads process-global environment state.
+    pub prefer_app_server: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +65,15 @@ enum AgentInstallStrategy {
         package: &'static str,
     },
 }
+
+const CODEX_APP_SERVER_STRATEGY: AgentBootstrapStrategy = AgentBootstrapStrategy {
+    agent: AgentCliId::CodexAcp,
+    binary: "codex",
+    install: AgentInstallStrategy::NpmPackage {
+        package: "@openai/codex@0.168.0",
+    },
+    args: &[],
+};
 
 const AGENT_STRATEGIES: &[AgentBootstrapStrategy] = &[
     AgentBootstrapStrategy {
@@ -116,7 +129,7 @@ where
     R: RemoteSshCommandRunner,
     F: FnMut(RemoteOpenProgressEvent),
 {
-    let strategy = strategy(request.agent_cli)
+    let strategy = strategy_for(request.agent_cli, request.prefer_app_server)
         .ok_or_else(|| anyhow!("Selected agent is not supported for remote Linux bootstrap"))?;
 
     emit(
@@ -181,6 +194,14 @@ fn strategy(agent: AgentCliId) -> Option<AgentBootstrapStrategy> {
         .iter()
         .copied()
         .find(|strategy| strategy.agent == agent)
+}
+
+fn strategy_for(agent: AgentCliId, prefer_app_server: bool) -> Option<AgentBootstrapStrategy> {
+    if agent == AgentCliId::CodexAcp && prefer_app_server {
+        Some(CODEX_APP_SERVER_STRATEGY)
+    } else {
+        strategy(agent)
+    }
 }
 
 fn detect_remote_platform<R, F>(
@@ -628,7 +649,7 @@ fn runtime_directory_command(strategy: AgentBootstrapStrategy) -> String {
     format!(
         "kodex_base=\"$HOME/{root}/{agent}\"; mkdir -p \"$kodex_base\"; test -d \"$kodex_base\"; printf '%s\\n' \"$kodex_base\"",
         root = REMOTE_RUNTIME_ROOT,
-        agent = agent_id(strategy.agent)
+        agent = strategy_install_id(strategy)
     )
 }
 
@@ -806,6 +827,14 @@ fn agent_command_for_verified_binary(binary_path: &str, args: &[&str]) -> String
     parts.join(" ")
 }
 
+fn strategy_install_id(strategy: AgentBootstrapStrategy) -> &'static str {
+    if strategy.binary == "codex" {
+        "codex"
+    } else {
+        agent_id(strategy.agent)
+    }
+}
+
 fn agent_id(agent: AgentCliId) -> &'static str {
     match agent {
         AgentCliId::CodexAcp => "codex-acp",
@@ -828,6 +857,24 @@ mod tests {
     use super::*;
     use crate::remote_ssh::{RemoteSshOutput, build_ssh_args};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn direct_codex_strategy_uses_npm_pin_without_acp_args() {
+        let strategy = strategy_for(AgentCliId::CodexAcp, true).expect("direct strategy");
+        assert_eq!(strategy.binary, "codex");
+        assert_eq!(strategy.args, &[] as &[&str]);
+        assert_eq!(strategy_install_id(strategy), "codex");
+        assert!(
+            matches!(
+                strategy.install,
+                AgentInstallStrategy::NpmPackage {
+                    package: "@openai/codex@0.168.0"
+                }
+            ),
+            "unexpected install strategy: {:?}",
+            strategy.install
+        );
+    }
 
     #[derive(Clone)]
     struct FakeRunner {
@@ -894,6 +941,7 @@ mod tests {
             remote_path: "/srv/project",
             ssh_password: Some("ssh-secret"),
             agent_cli: AgentCliId::CodexAcp,
+            prefer_app_server: false,
         }
     }
 
@@ -965,6 +1013,94 @@ mod tests {
         assert!(commands[4].remote_command.contains("-name codex-acp"));
         assert!(!commands[4].remote_command.contains("npm install --global"));
         assert!(build_ssh_args(&commands[0]).contains(&"NumberOfPasswordPrompts=1".to_string()));
+    }
+
+    #[test]
+    fn direct_codex_bootstrap_reuses_npm_runtime() {
+        let id = Uuid::new_v4();
+        let profile = profile();
+        let runner = FakeRunner::new(vec![
+            output("kodex-ssh-ok"),
+            output("os=Linux\narch=x86_64\nhome=/root\n"),
+            output(""),
+            output("/root/.kodex/remote-agents/codex\n"),
+            output("reused\n"),
+            output("/root/.kodex/remote-agents/codex/current/bin/codex\n"),
+        ]);
+        let mut request = request(id, &profile);
+        request.prefer_app_server = true;
+        let mut events = Vec::new();
+
+        let result = bootstrap_remote_agent(request, &runner, |event| events.push(event)).unwrap();
+
+        assert_eq!(
+            result.agent_command,
+            "/root/.kodex/remote-agents/codex/current/bin/codex"
+        );
+        let commands = runner.commands();
+        assert_eq!(commands.len(), 6);
+        assert!(
+            commands[4]
+                .remote_command
+                .contains("npm install --global --prefix")
+        );
+        assert!(commands[4].remote_command.contains("@openai/codex@0.168.0"));
+        assert!(!commands[4].remote_command.contains("codex-linux"));
+        assert!(!commands[4].remote_command.contains("curl"));
+        assert!(!commands[4].remote_command.contains("codex-acp"));
+        assert!(
+            events
+                .iter()
+                .any(|event| event.phase == RemoteOpenPhaseKind::AgentInstall
+                    && event.status == RemoteOpenPhaseStatus::Succeeded)
+        );
+    }
+
+    #[test]
+    fn direct_codex_bootstrap_handles_remote_fresh_and_upgrade_paths() {
+        for marker in ["installed", "upgraded"] {
+            let id = Uuid::new_v4();
+            let profile = profile();
+            let runner = FakeRunner::new(vec![
+                output("kodex-ssh-ok"),
+                output("os=Linux\narch=aarch64\nhome=/root\n"),
+                output(""),
+                output("/root/.kodex/remote-agents/codex\n"),
+                output(&format!("{marker}\n")),
+                output("/root/.kodex/remote-agents/codex/current/bin/codex\n"),
+            ]);
+            let mut request = request(id, &profile);
+            request.prefer_app_server = true;
+            let result = bootstrap_remote_agent(request, &runner, |_| {}).unwrap();
+            assert_eq!(
+                result.agent_command,
+                "/root/.kodex/remote-agents/codex/current/bin/codex"
+            );
+            let commands = runner.commands();
+            assert!(
+                commands[4].remote_command.contains("@openai/codex@0.168.0"),
+                "{marker}: {}",
+                commands[4].remote_command
+            );
+            assert!(!commands[4].remote_command.contains("codex-linux"));
+            assert!(!commands[4].remote_command.contains("codex-acp"));
+        }
+    }
+
+    #[test]
+    fn direct_codex_bootstrap_fails_without_remote_npm() {
+        let id = Uuid::new_v4();
+        let profile = profile();
+        let runner = FakeRunner::new(vec![
+            output("kodex-ssh-ok"),
+            output("os=Linux\narch=x86_64\nhome=/root\nmissing=npm\n"),
+        ]);
+        let mut request = request(id, &profile);
+        request.prefer_app_server = true;
+        let error = bootstrap_remote_agent(request, &runner, |_| {}).unwrap_err();
+        assert!(error.to_string().contains("npm"), "{error}");
+        assert_eq!(runner.commands().len(), 2);
+        assert!(!runner.commands()[1].remote_command.contains("codex-linux"));
     }
 
     #[test]

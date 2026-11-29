@@ -1,6 +1,6 @@
-use super::super::process_lifecycle::io_other;
 use crate::events::SessionConfig;
 use crate::mapping::append_runtime_event_log;
+use crate::runtime::process::lifecycle::io_other;
 use futures::{StreamExt, channel::mpsc as futures_mpsc};
 use serde_json::json;
 

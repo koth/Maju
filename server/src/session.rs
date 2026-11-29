@@ -21,11 +21,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(
-        state: AppState,
-        tx: mpsc::Sender<String>,
-        connection_id: ConnectionId,
-    ) -> Self {
+    pub fn new(state: AppState, tx: mpsc::Sender<String>, connection_id: ConnectionId) -> Self {
         Self {
             state,
             tx,
@@ -36,9 +32,8 @@ impl Session {
 
     pub async fn run<S>(&mut self, mut ws_rx: S)
     where
-        S: futures::Stream<
-                Item = std::result::Result<tungstenite::Message, tungstenite::Error>,
-            > + Unpin,
+        S: futures::Stream<Item = std::result::Result<tungstenite::Message, tungstenite::Error>>
+            + Unpin,
     {
         let timeout = Duration::from_secs(self.state.config.heartbeat_timeout_secs);
         loop {
@@ -72,9 +67,7 @@ impl Session {
             }
         }
         if let Some(did) = &self.device_id {
-            self.state
-                .connections
-                .remove_if(did, self.connection_id);
+            self.state.connections.remove_if(did, self.connection_id);
             tracing::info!(
                 device_id = %did,
                 "device disconnected; connection state cleared (pairing/device records persist)"

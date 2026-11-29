@@ -1,0 +1,43 @@
+{
+  "name": "bridge-mixed",
+  "description": "Workspace reference plus image prompt reaches turn/start and streams one reply.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}},
+      "send": [{"id": "${request.id}", "result": {"userAgent": "mock-codex-app-server/0.1.0", "codexHome": "/tmp/mock-codex-home", "platformFamily": "unix", "platformOs": "linux"}}]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [{
+        "id": "${request.id}",
+        "result": {
+          "thread": {"id": "thr_mixed", "sessionId": "thr_mixed", "preview": "", "ephemeral": false, "modelProvider": "openai", "createdAt": 1730910000, "updatedAt": 1730910000, "status": {"type": "idle"}, "path": "/tmp/mock-codex-home/sessions/thr_mixed.jsonl", "cwd": "/workspace", "cliVersion": "0.146.0", "source": "appServer", "turns": []},
+          "model": "gpt-5.1-codex", "modelProvider": "openai", "cwd": "/workspace", "approvalPolicy": "untrusted", "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true}, "reasoningEffort": "medium"
+        }
+      }]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [{"id": "${request.id}", "result": {"data": [], "nextCursor": null}}]
+    },
+    {
+      "name": "turn-start",
+      "expect": {"kind": "request", "method": "turn/start", "params": {"threadId": "thr_mixed"}},
+      "send": [
+        {"id": "${request.id}", "result": {"turn": {"id": "turn_mixed", "items": [], "itemsView": "full", "status": "inProgress", "error": null, "startedAt": 1730910001, "completedAt": null, "durationMs": null}}},
+        {"method": "turn/started", "params": {"threadId": "thr_mixed", "turn": {"id": "turn_mixed", "items": [], "itemsView": "full", "status": "inProgress", "error": null, "startedAt": 1730910001}}},
+        {"method": "item/started", "params": {"threadId": "thr_mixed", "turnId": "turn_mixed", "startedAtMs": 1730910001000, "item": {"type": "agentMessage", "id": "item_mixed", "text": ""}}},
+        {"method": "item/agentMessage/delta", "params": {"threadId": "thr_mixed", "turnId": "turn_mixed", "itemId": "item_mixed", "delta": "mixed-ok"}},
+        {"method": "turn/completed", "params": {"threadId": "thr_mixed", "turn": {"id": "turn_mixed", "items": [], "itemsView": "full", "status": "completed", "error": null, "startedAt": 1730910001, "completedAt": 1730910003, "durationMs": 2000}}}
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 use crate::events::{ClientEvent, SessionConfig};
 use crate::mapping::append_runtime_event_log;
-use anyhow::Context;
+use anyhow::{Context, anyhow};
 use serde_json::json;
 use std::sync::mpsc;
 use workspace_model::UserPromptContent;
@@ -9,7 +9,8 @@ mod agent_process;
 mod client_handlers;
 mod codebuddy;
 mod permissions;
-mod process;
+/// Reusable backend-neutral process, stdio, and SSH runtime helpers.
+pub mod process;
 mod prompt_content;
 mod prompt_loop;
 mod session_lifecycle;
@@ -21,8 +22,11 @@ mod tests;
 mod tool_stop;
 mod workspace_paths;
 use agent_process::{AgentTransport, HiddenAgentProcess, RemoteSshAgentProcess, TcpAgentProcess};
-pub use permissions::PermissionBroker;
-pub use prompt_content::workspace_reference_to_mention_text;
+pub use permissions::{
+    PermissionBroker, PermissionRequestView, ShellPolicyDecision, apply_patch_retry_guidance,
+    evaluate_permission_view, evaluate_shell_command_policy,
+};
+pub use prompt_content::{workspace_reference_to_mention_text, workspace_reference_to_text_parts};
 pub use shutdown::ShutdownSignal;
 
 pub enum RuntimeCommand {
@@ -145,6 +149,32 @@ pub trait HarnessBackend: Send + Sync + 'static {
     ) -> anyhow::Result<()>;
 }
 
+/// Backend contract for the official Codex app-server JSON-RPC runtime.
+/// Implemented by `codex-app-server-bridge` and registered at process init so
+/// the dependency remains one-way (`bridge` → `acp-core`) without a cycle.
+pub trait CodexSessionBackend: Send + Sync + 'static {
+    fn run_session(
+        &self,
+        config: SessionConfig,
+        tx_events: mpsc::Sender<ClientEvent>,
+        rx_commands: mpsc::Receiver<RuntimeCommand>,
+        permission_broker: PermissionBroker,
+        shutdown_signal: ShutdownSignal,
+    ) -> anyhow::Result<()>;
+}
+
+static CODEX_SESSION_BACKEND: std::sync::OnceLock<std::sync::Arc<dyn CodexSessionBackend>> =
+    std::sync::OnceLock::new();
+
+/// Register the direct Codex app-server backend. Subsequent calls are ignored.
+pub fn set_codex_session_backend(backend: std::sync::Arc<dyn CodexSessionBackend>) {
+    let _ = CODEX_SESSION_BACKEND.set(backend);
+}
+
+fn codex_session_backend() -> Option<std::sync::Arc<dyn CodexSessionBackend>> {
+    CODEX_SESSION_BACKEND.get().cloned()
+}
+
 static HARNESS_BACKEND: std::sync::OnceLock<std::sync::Arc<dyn HarnessBackend>> =
     std::sync::OnceLock::new();
 
@@ -167,6 +197,27 @@ pub(crate) fn run_session(
     shutdown_signal: ShutdownSignal,
 ) -> anyhow::Result<()> {
     let log_config = config.clone();
+
+    // Direct backends own their runtime and process lifecycle. Dispatch before
+    // constructing the ACP tokio runtime so Codex app-server never passes
+    // through an ACP connection or transport.
+    if config.codex_app_server.is_some() {
+        let backend = codex_session_backend()
+            .ok_or_else(|| anyhow!("Codex app-server backend is not registered"))?;
+        let result = backend.run_session(
+            config,
+            tx_events,
+            rx_commands,
+            permission_broker,
+            shutdown_signal,
+        );
+        let payload = match &result {
+            Ok(()) => json!({ "status": "ok" }),
+            Err(error) => json!({ "status": "error", "error": error.to_string() }),
+        };
+        let _ = append_runtime_event_log(&log_config, "runtime/session_result", &payload);
+        return result;
+    }
 
     // The DeepSeek Harness backend drives its own multi-thread tokio runtime
     // and uses `host.runtime().block_on(...)` for control calls. Running it

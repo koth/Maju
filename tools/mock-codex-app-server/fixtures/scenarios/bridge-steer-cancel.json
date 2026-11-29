@@ -1,0 +1,199 @@
+{
+  "name": "bridge-steer-cancel",
+  "description": "Production bridge steer/cancel path: active turn, expectedTurnId steering, interrupt, one interrupted completion.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_steer",
+              "sessionId": "thr_steer",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_steer.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "gpt-5.1-codex",
+                "model": "gpt-5.1-codex",
+                "displayName": "GPT-5.1 Codex",
+                "hidden": false,
+                "supportedReasoningEfforts": [{"reasoningEffort": "medium", "description": "Medium"}],
+                "defaultReasoningEffort": "medium",
+                "isDefault": true
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_steer", "input": [{"type": "text", "text": "Start"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_steer_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_steer",
+            "turn": {
+              "id": "turn_steer_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_steer",
+            "turnId": "turn_steer_1",
+            "startedAtMs": 1730910001000,
+            "item": {"type": "agentMessage", "id": "item_steer", "text": ""}
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_steer",
+            "turnId": "turn_steer_1",
+            "itemId": "item_steer",
+            "delta": "A"
+          }
+        }
+      ]
+    },
+    {
+      "name": "steer",
+      "expect": {
+        "kind": "request",
+        "method": "turn/steer",
+        "params": {
+          "threadId": "thr_steer",
+          "expectedTurnId": "turn_steer_1",
+          "input": [{"type": "text", "text": "More"}]
+        }
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"turnId": "turn_steer_1"}
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_steer",
+            "turnId": "turn_steer_1",
+            "itemId": "item_steer",
+            "delta": "B"
+          }
+        }
+      ]
+    },
+    {
+      "name": "interrupt",
+      "expect": {
+        "kind": "request",
+        "method": "turn/interrupt",
+        "params": {"threadId": "thr_steer", "turnId": "turn_steer_1"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_steer",
+            "turn": {
+              "id": "turn_steer_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "interrupted",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "name": "bridge-resume",
+  "description": "Normal metadata-only resume: excludeTurns true, no transcript replay, same thread id.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "resume",
+      "expect": {
+        "kind": "request",
+        "method": "thread/resume",
+        "params": {"threadId": "thr_existing", "excludeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_existing",
+              "sessionId": "thr_existing",
+              "preview": "existing",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_existing.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "gpt-5.1-codex",
+                "model": "gpt-5.1-codex",
+                "displayName": "GPT-5.1 Codex",
+                "hidden": false,
+                "supportedReasoningEfforts": [{"reasoningEffort": "medium", "description": "Medium"}],
+                "defaultReasoningEffort": "medium",
+                "isDefault": true
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -26,7 +26,8 @@ async fn main() -> anyhow::Result<()> {
     let device_id = identity.device_id();
     let pubkey = identity.device_pubkey_b64();
     let sig = identity.auth_signature(ts);
-    conn.authenticate(&device_id, Some(&pubkey), &sig, ts).await?;
+    conn.authenticate(&device_id, Some(&pubkey), &sig, ts)
+        .await?;
     println!("authenticated as {device_id}");
 
     let heartbeat = serde_json::to_string(&Envelope::from_message(None, &Message::Heartbeat)?)?;

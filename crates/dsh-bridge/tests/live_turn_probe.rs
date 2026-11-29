@@ -31,12 +31,21 @@ use workspace_model::UserPromptContent;
 fn short(event: &ClientEvent) -> String {
     match event {
         ClientEvent::MessageChunk { role, content } => {
-            format!("MessageChunk({role:?}, {:?})", content.chars().take(40).collect::<String>())
+            format!(
+                "MessageChunk({role:?}, {:?})",
+                content.chars().take(40).collect::<String>()
+            )
         }
         ClientEvent::ToolMessageChunk { id, content } => {
-            format!("ToolMessageChunk({id}, {:?})", content.chars().take(30).collect::<String>())
+            format!(
+                "ToolMessageChunk({id}, {:?})",
+                content.chars().take(30).collect::<String>()
+            )
         }
-        ClientEvent::TurnFinished { stop_reason, detail } => {
+        ClientEvent::TurnFinished {
+            stop_reason,
+            detail,
+        } => {
             format!("TurnFinished(stop_reason={stop_reason:?}, detail={detail:?})")
         }
         ClientEvent::Interrupted { reason } => format!("Interrupted({reason:?})"),
@@ -53,8 +62,7 @@ fn short(event: &ClientEvent) -> String {
 async fn live_turn_end_must_not_interrupt() {
     let endpoint = std::env::var("DSH_HARNESS_ENDPOINT")
         .expect("set DSH_HARNESS_ENDPOINT to the live harness endpoint (with token)");
-    let prompt_text =
-        std::env::var("DSH_PROBE_PROMPT").unwrap_or_else(|_| "只回复:ok".to_string());
+    let prompt_text = std::env::var("DSH_PROBE_PROMPT").unwrap_or_else(|_| "只回复:ok".to_string());
 
     let config = SessionConfig {
         workspace_root: std::env::temp_dir().to_string_lossy().into_owned(),
@@ -69,6 +77,7 @@ async fn live_turn_end_must_not_interrupt() {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(endpoint),
         agent_preset: None,
+        codex_app_server: None,
     };
 
     let registry = Arc::new(HarnessHostRegistry::new());
@@ -137,9 +146,7 @@ async fn live_turn_end_must_not_interrupt() {
     let _ = tx_commands.send(RuntimeCommand::Shutdown);
     let _ = worker.join();
 
-    println!(
-        ">>> summary: saw_turn_end={saw_turn_end} interrupted={interrupted:?}"
-    );
+    println!(">>> summary: saw_turn_end={saw_turn_end} interrupted={interrupted:?}");
     assert!(
         interrupted.is_empty(),
         "a cleanly finished turn also produced Interrupted: {interrupted:?}"

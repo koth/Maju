@@ -678,7 +678,7 @@ pub(super) async fn run_command_loop(
                         session.session_id().clone(),
                         std::path::PathBuf::from(&config.workspace_root),
                     )
-                    .mcp_servers(config.mcp_servers.clone());
+                    .mcp_servers(crate::to_acp_servers(&config.mcp_servers));
                     request.meta = Some(Meta::from_iter([(
                         KODEX_FORK_AT_USER_TURN_META.to_string(),
                         json!(at_user_turn),

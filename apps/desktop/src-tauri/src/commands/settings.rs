@@ -506,6 +506,25 @@ pub async fn settings_install_agent(
     agent: AgentCliId,
 ) -> Result<AgentInstallResult, String> {
     let paths = app_core::AppPaths::resolve().map_err(|e| e.to_string())?;
+    if agent == AgentCliId::CodexAcp
+        && app_core::settings::codex_app_server_enabled_for_agent(agent).unwrap_or(false)
+    {
+        let result = tokio::task::spawn_blocking(app_core::settings::install_codex_from_npm)
+            .await
+            .map_err(|e| format!("Codex npm installer task failed: {e}"))?
+            .map(|version| format!("Codex npm 安装完成：{version}"));
+        let snapshot =
+            tokio::task::spawn_blocking(move || app_core::settings::settings_snapshot(&paths))
+                .await
+                .map_err(|e| format!("Settings refresh failed: {e}"))?;
+        return Ok(AgentInstallResult {
+            agent,
+            success: result.is_ok(),
+            message: result.unwrap_or_else(|error| error),
+            manual_instruction: manual_instruction(agent),
+            snapshot,
+        });
+    }
     let install_paths = paths.clone();
     let bundled_codex_acp = if agent == AgentCliId::CodexAcp {
         bundled_codex_acp_binary(&app)
@@ -989,6 +1008,82 @@ pub(crate) fn install_bundled_codex_acp_if_missing(app: &AppHandle) -> Result<()
     };
     let paths = app_core::AppPaths::resolve().map_err(|e| e.to_string())?;
     install_bundled_codex_acp_if_missing_with_paths(&paths, &resource)
+}
+
+fn replace_managed_binary_atomically(source: &Path, target: &Path) -> Result<(), String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let temp = target.with_file_name(format!(
+        ".{}.installing-{}-{stamp}",
+        target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("codex"),
+        std::process::id()
+    ));
+    let backup = target.with_file_name(format!(
+        ".{}.previous-{}-{stamp}",
+        target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("codex"),
+        std::process::id()
+    ));
+    let cleanup = |path: &Path| {
+        let _ = fs::remove_file(path);
+    };
+
+    if let Err(error) = fs::copy(source, &temp) {
+        cleanup(&temp);
+        return Err(format!(
+            "Failed to stage native Codex from {} to {}: {error}. The previous installation was left intact.",
+            source.display(),
+            temp.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = fs::metadata(&temp)
+            .map_err(|e| format!("Failed to read staged native Codex permissions: {e}"))?
+            .permissions();
+        let mut permissions = permissions;
+        permissions.set_mode(0o755);
+        fs::set_permissions(&temp, permissions)
+            .map_err(|e| format!("Failed to mark staged native Codex executable: {e}"))?;
+    }
+    if let Err(error) = ad_hoc_sign_macos_executable(&temp, "staged native Codex") {
+        cleanup(&temp);
+        return Err(error);
+    }
+
+    let had_previous = target.is_file();
+    if had_previous {
+        if let Err(error) = fs::rename(target, &backup) {
+            cleanup(&temp);
+            return Err(format!(
+                "Cannot replace native Codex at {} while it may be in use: {error}. \
+                 Close active Codex sessions and retry; the previous installation was left intact.",
+                target.display()
+            ));
+        }
+    }
+    if let Err(error) = fs::rename(&temp, target) {
+        if had_previous {
+            let _ = fs::rename(&backup, target);
+        }
+        cleanup(&temp);
+        return Err(format!(
+            "Failed to activate native Codex at {}: {error}. The previous installation was restored.",
+            target.display()
+        ));
+    }
+    if had_previous {
+        cleanup(&backup);
+    }
+    Ok(())
 }
 
 fn install_bundled_codex_acp_if_missing_with_paths(
@@ -1533,8 +1628,13 @@ fn manual_instruction(agent: AgentCliId) -> Option<String> {
                 .to_string(),
         ),
         AgentCliId::CodexAcp => Some(
-            "点击下载会优先把安装包内置的 Codex 安装到 `~/.kodex/bin`，未内置时再在线下载；Maju 只检测并启动这个目录下的二进制。使用前请在此页面配置 BYOK API key。"
-                .to_string(),
+            if app_core::settings::codex_app_server_enabled_for_agent(agent).unwrap_or(false) {
+                "Run `npm install -g @openai/codex@0.168.0` (temporary pin; 0.169.0 platform packages are missing), then ensure the npm global `codex` is available. Node.js/npm is required; offline installs are not supported. Configure BYOK credentials on this page before use."
+                    .to_string()
+            } else {
+                "点击下载会优先把安装包内置的 codex-acp 安装到 `~/.kodex/bin`，未内置时再在线下载；Maju 只检测并启动这个目录下的二进制。"
+                    .to_string()
+            },
         ),
         AgentCliId::ClaudeAgentAcp => Some(
             "点击下载会优先把安装包内置的 Claude Agent ACP 安装到 `~/.kodex/bin`，未内置时再在线下载；默认使用 BYOK 通道，请先保存至少一个 BYOK 模型 API key。"
@@ -1552,6 +1652,72 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn native_codex_resource_is_not_packaged() {
+        let config = include_str!("../../tauri.conf.json");
+        assert!(!config.contains("resources/codex/"));
+        assert!(config.contains("resources/codex-acp/*"));
+    }
+
+    #[test]
+    fn codex_install_uses_the_temporary_npm_pin() {
+        assert_eq!(
+            app_core::settings::CODEX_NPM_PACKAGE,
+            "@openai/codex@0.168.0"
+        );
+    }
+
+    #[test]
+    fn atomic_native_codex_replace_keeps_previous_on_failure() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("kodex-atomic-install-{unique}"));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("source");
+        let target = root.join("codex");
+        fs::write(&source, b"new").unwrap();
+        fs::write(&target, b"old").unwrap();
+
+        let fresh = root.join("codex-fresh");
+        replace_managed_binary_atomically(&source, &fresh).unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"new");
+
+        replace_managed_binary_atomically(&source, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&target)
+                .unwrap();
+            let error = replace_managed_binary_atomically(&source, &target).unwrap_err();
+            assert!(error.contains("in use"), "{error}");
+            drop(lock);
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+        }
+
+        let missing = root.join("missing");
+        assert!(replace_managed_binary_atomically(&missing, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+
+        let leftovers = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.contains(".installing-") || name.contains(".previous-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = fs::remove_dir_all(root);
+    }
 
     fn temp_paths() -> app_core::AppPaths {
         let unique = SystemTime::now()

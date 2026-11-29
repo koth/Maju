@@ -8,7 +8,9 @@ use thiserror::Error;
 pub enum SdkError {
     /// The CLI binary could not be located (env var unset, bundled binary missing,
     /// platform unsupported).
-    #[error("CodeBuddy CLI binary not found. Set CODEBUDDY_CODE_PATH or place a bundled binary at the expected path. Searched: {0:?}")]
+    #[error(
+        "CodeBuddy CLI binary not found. Set CODEBUDDY_CODE_PATH or place a bundled binary at the expected path. Searched: {0:?}"
+    )]
     CliNotFound(Vec<String>),
 
     /// Failed to spawn the CLI subprocess.

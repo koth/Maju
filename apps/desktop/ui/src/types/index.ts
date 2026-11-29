@@ -1267,6 +1267,7 @@ export interface AgentCliStatus {
   selected: boolean;
   current_version?: string | null;
   latest_version?: string | null;
+  error?: string | null;
 }
 
 export interface AgentSettingsSnapshot {

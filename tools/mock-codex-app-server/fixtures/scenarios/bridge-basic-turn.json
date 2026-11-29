@@ -1,0 +1,240 @@
+{
+  "name": "bridge-basic-turn",
+  "description": "Production bridge vertical slice: initialize, thread/start, model/list, turn/start, streamed agent text, unknown server request, turn completion.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {
+          "clientInfo": {"name": "kodex"},
+          "capabilities": {"experimentalApi": true}
+        }
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {"model": "gpt-5.1-codex"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_bridge",
+              "sessionId": "thr_bridge",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_bridge.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "serviceTier": null,
+            "cwd": "/workspace",
+            "runtimeWorkspaceRoots": [],
+            "instructionSources": [],
+            "approvalPolicy": "untrusted",
+            "approvalsReviewer": "user",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "activePermissionProfile": null,
+            "reasoningEffort": "medium",
+            "multiAgentMode": "explicitRequestOnly"
+          }
+        },
+        {
+          "method": "thread/started",
+          "params": {
+            "thread": {
+              "id": "thr_bridge",
+              "sessionId": "thr_bridge",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_bridge.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "gpt-5.1-codex",
+                "model": "gpt-5.1-codex",
+                "displayName": "GPT-5.1 Codex",
+                "description": "Mock model",
+                "hidden": false,
+                "supportedReasoningEfforts": [{"reasoningEffort": "low", "description": "Low"}],
+                "defaultReasoningEffort": "low",
+                "isDefault": true
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {
+          "threadId": "thr_bridge",
+          "input": [{"type": "text", "text": "Say hello"}]
+        }
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_bridge_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "thread/tokenUsage/updated",
+          "params": {
+            "threadId": "thr_bridge",
+            "turnId": "turn_bridge_1",
+            "tokenUsage": {
+              "total": {"inputTokens": 10, "outputTokens": 5, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "totalTokens": 15},
+              "last": {"inputTokens": 10, "outputTokens": 5, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "totalTokens": 15},
+              "modelContextWindow": 4096
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_bridge",
+            "turn": {
+              "id": "turn_bridge_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_bridge",
+            "turnId": "turn_bridge_1",
+            "startedAtMs": 1730910001000,
+            "item": {"type": "agentMessage", "id": "item_agent_bridge", "text": ""}
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_bridge",
+            "turnId": "turn_bridge_1",
+            "itemId": "item_agent_bridge",
+            "delta": "Hello, "
+          }
+        },
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_bridge",
+            "turnId": "turn_bridge_1",
+            "itemId": "item_agent_bridge",
+            "delta": "world."
+          }
+        },
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_bridge",
+            "turnId": "turn_bridge_1",
+            "completedAtMs": 1730910002000,
+            "item": {"type": "agentMessage", "id": "item_agent_bridge", "text": "Hello, world."}
+          }
+        },
+        {
+          "method": "future/codex/request",
+          "id": 99,
+          "params": {"question": "unknown server requests must receive an error"}
+        }
+      ]
+    },
+    {
+      "name": "unknown-request-error",
+      "expect": {
+        "kind": "response",
+        "id": 99,
+        "error": {"code": -32601}
+      },
+      "send": [
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_bridge",
+            "turn": {
+              "id": "turn_bridge_1",
+              "items": [{"type": "agentMessage", "id": "item_agent_bridge", "text": "Hello, world."}],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

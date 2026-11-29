@@ -1,8 +1,8 @@
+use crate::error::{SdkError, SdkResult};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
-use std::collections::BTreeMap;
-use crate::error::{SdkError, SdkResult};
 pub const DEFAULT_CONTROL_TIMEOUT_MS: u64 = 60_000;
 pub const ENV_CLI_PATH: &str = "CODEBUDDY_CODE_PATH";
 pub const ENV_DISABLE_AUTOUPDATER: &str = "DISABLE_AUTOUPDATER";
@@ -47,7 +47,10 @@ pub fn resolve_cli_path_with(
         }
     }
     Err(SdkError::CliNotFound(
-        tried.into_iter().map(|p| p.to_string_lossy().to_string()).collect(),
+        tried
+            .into_iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect(),
     ))
 }
 /// First existing bundled CLI candidate, or `None` when no candidate exists.
@@ -214,7 +217,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bundled_path = dir.path().join("codebuddy");
         std::fs::write(&bundled_path, b"#!/bin/sh\n").unwrap();
-        let env = Some(dir.path().join("does-not-exist").to_string_lossy().to_string());
+        let env = Some(
+            dir.path()
+                .join("does-not-exist")
+                .to_string_lossy()
+                .to_string(),
+        );
         let bundled = || vec![bundled_path.clone()];
         let p = resolve_cli_path_with(&env, bundled).unwrap();
         assert_eq!(p, bundled_path);
@@ -251,8 +259,14 @@ mod tests {
         user.insert("DISABLE_AUTOUPDATER".to_string(), "0".to_string());
         let env = build_child_env(&user, &cli, "test-ver");
         let map: std::collections::BTreeMap<_, _> = env.into_iter().collect();
-        assert_eq!(map.get(ENV_DISABLE_AUTOUPDATER).map(String::as_str), Some("0"));
-        assert_eq!(map.get(ENV_DISABLE_AUTO_MEMORY).map(String::as_str), Some("1"));
+        assert_eq!(
+            map.get(ENV_DISABLE_AUTOUPDATER).map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            map.get(ENV_DISABLE_AUTO_MEMORY).map(String::as_str),
+            Some("1")
+        );
         let ua = map.get(ENV_CUSTOM_HEADERS).unwrap();
         assert!(
             ua.starts_with("User-Agent: CodeBuddy Agent SDK/test-ver"),

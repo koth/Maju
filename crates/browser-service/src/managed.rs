@@ -70,8 +70,14 @@ pub fn resolve_script(package_root: &Path) -> String {
         hoisted.to_string_lossy().into_owned(),
     ];
     let candidates = [
-        node_modules.join("playwright-core").to_string_lossy().into_owned(),
-        hoisted.join("playwright-core").to_string_lossy().into_owned(),
+        node_modules
+            .join("playwright-core")
+            .to_string_lossy()
+            .into_owned(),
+        hoisted
+            .join("playwright-core")
+            .to_string_lossy()
+            .into_owned(),
         "playwright-core".to_string(),
         "playwright".to_string(),
     ];
@@ -367,7 +373,10 @@ pub fn browser_argv(port: u16, profile: &Path, headless: bool) -> Vec<String> {
 fn profile_for(data_root: &Path, settings: &BrowserSettings) -> Result<(PathBuf, bool), String> {
     match settings.mode {
         BrowserMode::Launch => Ok((
-            data_root.join("tmp").join("browser").join(unique_profile_name()),
+            data_root
+                .join("tmp")
+                .join("browser")
+                .join(unique_profile_name()),
             true,
         )),
         BrowserMode::Persistent => Ok((
@@ -752,10 +761,14 @@ mod tests {
             ..launch_settings()
         };
 
-        let resolved =
-            resolve_browser_executable_with(&runner, Path::new("node"), Path::new("/pkg"), &settings)
-                .await
-                .unwrap();
+        let resolved = resolve_browser_executable_with(
+            &runner,
+            Path::new("node"),
+            Path::new("/pkg"),
+            &settings,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(resolved, PathBuf::from("/opt/chrome"));
         assert!(runner.calls().is_empty(), "no script should have run");
@@ -810,7 +823,10 @@ mod tests {
         let script = resolve_script(Path::new("/pkg/node_modules/@playwright/mcp"));
 
         assert!(!script.contains('\n'), "script must not contain a newline");
-        assert!(!script.contains('\r'), "script must not contain a carriage return");
+        assert!(
+            !script.contains('\r'),
+            "script must not contain a carriage return"
+        );
         assert!(
             script.contains("const root = \"/pkg/node_modules/@playwright/mcp\"; const dirs"),
             "statements must stay separated: {script}"
@@ -844,7 +860,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_resolution_names_the_reason() {
-        let runner = ScriptedRunner::new(fail_outcome("Error: Cannot find module 'playwright-core'"));
+        let runner =
+            ScriptedRunner::new(fail_outcome("Error: Cannot find module 'playwright-core'"));
 
         let failed = resolve_browser_executable_with(
             &runner,
@@ -871,7 +888,9 @@ mod tests {
         .await;
 
         assert!(
-            failed.expect_err("an empty answer is not a path").contains("printed no path"),
+            failed
+                .expect_err("an empty answer is not a path")
+                .contains("printed no path"),
         );
     }
 
@@ -891,13 +910,19 @@ mod tests {
 
         let (executable, args) = host.spawned();
         assert_eq!(executable, PathBuf::from("/opt/chrome/chrome"));
-        assert_eq!(args[0], format!("--remote-debugging-port={}", browser.port()));
+        assert_eq!(
+            args[0],
+            format!("--remote-debugging-port={}", browser.port())
+        );
         assert!(args[1].starts_with("--user-data-dir="), "got {args:?}");
         assert_eq!(args[2], "--no-first-run");
         assert_eq!(args[3], "--no-default-browser-check");
         assert_eq!(args[4], "--headless=new");
         assert_eq!(args[5], "about:blank");
-        assert_eq!(browser.ws_endpoint(), "ws://127.0.0.1:9222/devtools/browser/abc");
+        assert_eq!(
+            browser.ws_endpoint(),
+            "ws://127.0.0.1:9222/devtools/browser/abc"
+        );
 
         browser.shutdown().await;
         let _ = std::fs::remove_dir_all(&root);
@@ -1068,8 +1093,8 @@ mod tests {
             ..launch_settings()
         };
 
-        let failed = ManagedBrowser::launch_with(&host, &root, Path::new("/opt/chrome"), &settings)
-            .await;
+        let failed =
+            ManagedBrowser::launch_with(&host, &root, Path::new("/opt/chrome"), &settings).await;
 
         let Err(message) = failed else {
             panic!("attach mode has no managed browser");
@@ -1164,13 +1189,9 @@ mod tests {
         let root = test_root();
         let host = ScriptedHost::new(Vec::new());
 
-        let failed = ManagedBrowser::launch_with(
-            &host,
-            &root,
-            Path::new("/opt/chrome"),
-            &launch_settings(),
-        )
-        .await;
+        let failed =
+            ManagedBrowser::launch_with(&host, &root, Path::new("/opt/chrome"), &launch_settings())
+                .await;
 
         let Err(message) = failed else {
             panic!("a browser that never came up must fail the launch");
@@ -1195,11 +1216,16 @@ mod tests {
         // started.
         let host = HostBrowser;
 
-        let failed = host.spawn(Path::new("/nonexistent/browser-for-tests"), &[]).await;
+        let failed = host
+            .spawn(Path::new("/nonexistent/browser-for-tests"), &[])
+            .await;
 
         let Err(message) = failed else {
             panic!("a missing browser must fail to spawn");
         };
-        assert!(message.contains("nonexistent/browser-for-tests"), "{message}");
+        assert!(
+            message.contains("nonexistent/browser-for-tests"),
+            "{message}"
+        );
     }
 }

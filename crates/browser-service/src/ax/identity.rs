@@ -258,7 +258,11 @@ mod tests {
             first, second,
             "numbers from the previous page must not name the new one's elements"
         );
-        assert_eq!(second.ids[1], Some(3), "numbering continues after a navigation");
+        assert_eq!(
+            second.ids[1],
+            Some(3),
+            "numbering continues after a navigation"
+        );
         assert_eq!(ids.issued(), 4);
     }
 
@@ -313,7 +317,10 @@ mod tests {
         let after = ids.assign(&buttons(true), &[1, 2, 3]);
 
         assert_eq!(before.ids[1], after.ids[2], "the first button keeps its id");
-        assert_eq!(before.ids[2], after.ids[3], "the second button keeps its id");
+        assert_eq!(
+            before.ids[2], after.ids[3],
+            "the second button keeps its id"
+        );
         assert_eq!(after.ids[1], Some(3), "the new paragraph gets a fresh id");
     }
 

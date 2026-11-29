@@ -168,10 +168,7 @@ impl ControlRequest {
             | ControlRequest::SetConfigControl { request_id, .. }
             | ControlRequest::SwitchSession { request_id, .. }
             | ControlRequest::SendPrompt { request_id, .. }
-            | ControlRequest::GetState {
-                request_id,
-                ..
-            }
+            | ControlRequest::GetState { request_id, .. }
             | ControlRequest::ResolvePermission { request_id, .. }
             | ControlRequest::Cancel { request_id }
             | ControlRequest::StopTool { request_id, .. }

@@ -1,8 +1,8 @@
-use std::sync::Arc;
-use serde_json::{Value, json};
 use crate::logging::append_codebuddy_proxy_log;
 use crate::openai_types::{OaiChatRequest, OaiMessage, OaiTool};
 use crate::pending::PendingQueue;
+use serde_json::{Value, json};
+use std::sync::Arc;
 pub const PROXY_TOOL_SERVER_NAME: &str = "proxy_tools";
 
 /// Per-tool-result reflow cap (in chars). A single oversized result — e.g. a
@@ -134,7 +134,10 @@ pub fn build_prompt(req: &OaiChatRequest, default_model: &str) -> BuiltPrompt {
         .filter(|s| !s.is_empty())
         .unwrap_or(default_model)
         .to_string();
-    BuiltPrompt { system_prompt, model }
+    BuiltPrompt {
+        system_prompt,
+        model,
+    }
 }
 pub fn build_full_prompt(messages: &[OaiMessage]) -> String {
     for m in messages.iter().rev() {
@@ -253,10 +256,7 @@ fn render_seed_turn(turn: &[&OaiMessage]) -> String {
                             })
                             .unwrap_or_default();
                         let args = truncate_chars(&args, 500);
-                        let id = call
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
+                        let id = call.get("id").and_then(Value::as_str).unwrap_or("");
                         if id.is_empty() {
                             lines.push(format!("assistant tool_call: {name}({args})"));
                         } else {
@@ -322,14 +322,19 @@ pub fn build_incremental_tail(messages: &[OaiMessage]) -> Value {
                 .map(|m| content_to_text(&m.content))
                 .filter(|t| !t.is_empty())
                 .collect();
-            plain(if texts.is_empty() { "(continue)".to_string() } else { texts.join("\n\n") })
+            plain(if texts.is_empty() {
+                "(continue)".to_string()
+            } else {
+                texts.join("\n\n")
+            })
         }
         Some(idx) => {
             let tail: Vec<&&OaiMessage> = convo[idx + 1..].iter().collect();
             if tail.is_empty() {
                 return plain("(continue)".to_string());
             }
-            let tool_results: Vec<&&&OaiMessage> = tail.iter().filter(|m| m.role == "tool").collect();
+            let tool_results: Vec<&&&OaiMessage> =
+                tail.iter().filter(|m| m.role == "tool").collect();
             let user_texts: Vec<String> = tail
                 .iter()
                 .filter(|m| m.role == "user")
@@ -337,7 +342,11 @@ pub fn build_incremental_tail(messages: &[OaiMessage]) -> Value {
                 .filter(|t| !t.is_empty())
                 .collect();
             if tool_results.is_empty() {
-                plain(if user_texts.is_empty() { "(continue)".to_string() } else { user_texts.join("\n\n") })
+                plain(if user_texts.is_empty() {
+                    "(continue)".to_string()
+                } else {
+                    user_texts.join("\n\n")
+                })
             } else {
                 // Plain text: continue hint + "ID: <call_id>" + body.
                 // Cap each result (Codex-like 10k middle truncate) and the whole
@@ -358,7 +367,8 @@ pub fn build_incremental_tail(messages: &[OaiMessage]) -> Value {
                     let body_budget = remaining_budget
                         .saturating_sub(header_chars)
                         .min(MAX_TOOL_RESULT_CHARS);
-                    if remaining_budget <= header_chars || body_budget < MIN_USEFUL_TOOL_BODY_CHARS {
+                    if remaining_budget <= header_chars || body_budget < MIN_USEFUL_TOOL_BODY_CHARS
+                    {
                         let remaining = tool_results.len().saturating_sub(idx);
                         parts.push(format!(
                             "…[omitted {remaining} more tool result(s); reflow total budget {MAX_REFLOW_TOTAL_CHARS} chars]…"
@@ -440,7 +450,8 @@ pub fn build_proxy_tools(
                     let name = handler_name.clone();
                     let pending = pending.clone();
                     Box::pin(async move {
-                        let args = serde_json::to_string(&input).unwrap_or_else(|_| "{}".to_string());
+                        let args =
+                            serde_json::to_string(&input).unwrap_or_else(|_| "{}".to_string());
                         // Hand back a release receiver; the adapter releases
                         // every capture with a placeholder pointing the model
                         // to the next user_query, then interrupts after the
@@ -472,13 +483,31 @@ mod tests {
     use super::*;
     use serde_json::json;
     fn user(text: &str) -> OaiMessage {
-        OaiMessage { role: "user".to_string(), content: Value::String(text.to_string()), tool_call_id: None, tool_calls: None, name: None }
+        OaiMessage {
+            role: "user".to_string(),
+            content: Value::String(text.to_string()),
+            tool_call_id: None,
+            tool_calls: None,
+            name: None,
+        }
     }
     fn assistant(text: &str) -> OaiMessage {
-        OaiMessage { role: "assistant".to_string(), content: Value::String(text.to_string()), tool_call_id: None, tool_calls: None, name: None }
+        OaiMessage {
+            role: "assistant".to_string(),
+            content: Value::String(text.to_string()),
+            tool_call_id: None,
+            tool_calls: None,
+            name: None,
+        }
     }
     fn tool_result(id: &str, text: &str) -> OaiMessage {
-        OaiMessage { role: "tool".to_string(), content: Value::String(text.to_string()), tool_call_id: Some(id.to_string()), tool_calls: None, name: None }
+        OaiMessage {
+            role: "tool".to_string(),
+            content: Value::String(text.to_string()),
+            tool_call_id: Some(id.to_string()),
+            tool_calls: None,
+            name: None,
+        }
     }
     #[test]
     fn cold_session_sends_last_user_message() {
@@ -488,7 +517,10 @@ mod tests {
         // Cold-start seed includes recent turns, not only the last user line.
         let seed = build_seed_prompt(&msgs);
         assert!(seed.contains("conversation seed"), "seed header present");
-        assert!(seed.contains("user:\nfirst"), "earlier user kept within budget");
+        assert!(
+            seed.contains("user:\nfirst"),
+            "earlier user kept within budget"
+        );
         assert!(seed.contains("assistant:\nanswer"));
         assert!(seed.contains("user:\nlatest"));
     }
@@ -511,9 +543,13 @@ mod tests {
             !seed.contains("user:\nuser-turn-2\n"),
             "old turn dropped: {seed}"
         );
-        assert!(seed.contains("user:\nuser-turn-final"), "latest user kept: {seed}");
         assert!(
-            seed.contains("user:\nuser-turn-10\n") || seed.contains("assistant:\nassistant-turn-10"),
+            seed.contains("user:\nuser-turn-final"),
+            "latest user kept: {seed}"
+        );
+        assert!(
+            seed.contains("user:\nuser-turn-10\n")
+                || seed.contains("assistant:\nassistant-turn-10"),
             "recent turn kept: {seed}"
         );
     }
@@ -568,7 +604,11 @@ mod tests {
     }
     #[test]
     fn warm_session_tool_result_is_text_with_content() {
-        let msgs = vec![assistant("check"), tool_result("call_1", "sunny, 20C"), user("thanks")];
+        let msgs = vec![
+            assistant("check"),
+            tool_result("call_1", "sunny, 20C"),
+            user("thanks"),
+        ];
         let out = build_incremental_tail(&msgs);
         assert_eq!(
             out,
@@ -583,9 +623,7 @@ mod tests {
         let out = build_incremental_tail(&msgs);
         assert_eq!(
             out,
-            Value::String(format!(
-                "{TOOL_RESULT_HINT}\nID: call_1\nresult"
-            ))
+            Value::String(format!("{TOOL_RESULT_HINT}\nID: call_1\nresult"))
         );
     }
     #[test]
@@ -599,8 +637,20 @@ mod tests {
         let req = OaiChatRequest {
             model: Some("m".to_string()),
             messages: vec![
-                OaiMessage { role: "system".to_string(), content: Value::String("rule one".to_string()), tool_call_id: None, tool_calls: None, name: None },
-                OaiMessage { role: "system".to_string(), content: Value::String("rule two".to_string()), tool_call_id: None, tool_calls: None, name: None },
+                OaiMessage {
+                    role: "system".to_string(),
+                    content: Value::String("rule one".to_string()),
+                    tool_call_id: None,
+                    tool_calls: None,
+                    name: None,
+                },
+                OaiMessage {
+                    role: "system".to_string(),
+                    content: Value::String("rule two".to_string()),
+                    tool_call_id: None,
+                    tool_calls: None,
+                    name: None,
+                },
                 user("hi"),
             ],
             stream: None,
@@ -615,7 +665,10 @@ mod tests {
     }
     #[test]
     fn demangle_strips_namespace() {
-        assert_eq!(demangle_tool_name("mcp__proxy_tools__shell_command"), "shell_command");
+        assert_eq!(
+            demangle_tool_name("mcp__proxy_tools__shell_command"),
+            "shell_command"
+        );
         assert_eq!(demangle_tool_name("shell_command"), "shell_command");
     }
 
@@ -633,9 +686,15 @@ mod tests {
         assert!(out.starts_with('a'), "head kept");
         assert!(out.ends_with('a'), "tail kept");
         assert!(out.contains("truncated"), "marker present");
-        assert!(out.chars().count() <= MAX_TOOL_RESULT_CHARS, "within budget");
+        assert!(
+            out.chars().count() <= MAX_TOOL_RESULT_CHARS,
+            "within budget"
+        );
         // Marker should report how many chars were removed from the middle.
-        assert!(out.contains("chars truncated"), "omission count present: {out}");
+        assert!(
+            out.contains("chars truncated"),
+            "omission count present: {out}"
+        );
         // Ensure both ends survived (not head-only).
         let marker_at = out.find('…').expect("marker");
         assert!(marker_at > 0, "prefix before marker");

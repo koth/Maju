@@ -1,0 +1,210 @@
+{
+  "name": "resume-steer-interrupt",
+  "description": "Metadata-only resume followed by a regular turn, expectedTurnId steering, and authoritative interrupted completion.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "id": 0},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-resume",
+      "expect": {
+        "kind": "request",
+        "method": "thread/resume",
+        "id": "resume-1",
+        "params": {"threadId": "thr_existing", "excludeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_existing",
+              "sessionId": "thr_existing",
+              "preview": "Earlier local transcript remains in SQLite",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730800000,
+              "updatedAt": 1730930000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/thr_existing.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "vscode",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "serviceTier": null,
+            "cwd": "/workspace",
+            "runtimeWorkspaceRoots": [],
+            "instructionSources": [],
+            "approvalPolicy": "untrusted",
+            "approvalsReviewer": "user",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": false},
+            "activePermissionProfile": null,
+            "reasoningEffort": "medium",
+            "multiAgentMode": "explicitRequestOnly",
+            "turnsBackwardsCursor": null,
+            "itemsBackwardsCursor": null
+          }
+        },
+        {
+          "method": "thread/started",
+          "params": {
+            "thread": {
+              "id": "thr_existing",
+              "sessionId": "thr_existing",
+              "preview": "Earlier local transcript remains in SQLite",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730800000,
+              "updatedAt": 1730930000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/thr_existing.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "vscode",
+              "turns": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "id": 20,
+        "params": {"threadId": "thr_existing"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_resume_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730930001
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_existing",
+            "turn": {
+              "id": "turn_resume_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730930001
+            }
+          }
+        },
+        {
+          "method": "item/started",
+          "params": {
+            "threadId": "thr_existing",
+            "turnId": "turn_resume_1",
+            "startedAtMs": 1730930001000,
+            "item": {"type": "agentMessage", "id": "item_resume_agent", "text": ""}
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-steer",
+      "expect": {
+        "kind": "request",
+        "method": "turn/steer",
+        "id": "steer-1",
+        "params": {
+          "threadId": "thr_existing",
+          "expectedTurnId": "turn_resume_1",
+          "input": [{"type": "text", "text": "Focus on cancellation next"}]
+        }
+      },
+      "send": [
+        {"id": "${request.id}", "result": {"turnId": "turn_resume_1"}},
+        {
+          "method": "item/agentMessage/delta",
+          "params": {
+            "threadId": "thr_existing",
+            "turnId": "turn_resume_1",
+            "itemId": "item_resume_agent",
+            "delta": "Steering accepted; "
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-interrupt",
+      "expect": {
+        "kind": "request",
+        "method": "turn/interrupt",
+        "id": 21,
+        "params": {"threadId": "thr_existing", "turnId": "turn_resume_1"}
+      },
+      "send": [
+        {"id": "${request.id}", "result": {}},
+        {
+          "method": "item/completed",
+          "params": {
+            "threadId": "thr_existing",
+            "turnId": "turn_resume_1",
+            "completedAtMs": 1730930002000,
+            "item": {
+              "type": "agentMessage",
+              "id": "item_resume_agent",
+              "text": "Steering accepted; "
+            }
+          }
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_existing",
+            "turn": {
+              "id": "turn_resume_1",
+              "items": [
+                {
+                  "type": "agentMessage",
+                  "id": "item_resume_agent",
+                  "text": "Steering accepted; "
+                }
+              ],
+              "itemsView": "full",
+              "status": "interrupted",
+              "error": null,
+              "startedAt": 1730930001,
+              "completedAt": 1730930003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

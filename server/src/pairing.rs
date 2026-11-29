@@ -1,9 +1,9 @@
 use relay_protocol::{
     Message, PairingConfirm, PairingInitiate, PairingRegister, PairingResume, SubscriptionStatus,
 };
+use std::time::Duration;
 use tokio::sync::mpsc;
 use uuid::Uuid;
-use std::time::Duration;
 
 use crate::errors::{RelayError, Result};
 use crate::state::AppState;
@@ -66,10 +66,7 @@ pub async fn handle_pairing_initiate(
     // on the first lookup — a pairing code costs nothing to retry.
     let mut pc_device_id = None;
     for _ in 0..50 {
-        pc_device_id = state
-            .db
-            .take_pairing_code(pi.pairing_code.clone())
-            .await?;
+        pc_device_id = state.db.take_pairing_code(pi.pairing_code.clone()).await?;
         if pc_device_id.is_some() {
             break;
         }
@@ -99,7 +96,9 @@ pub async fn handle_pairing_initiate(
             "PC is not connected to the relay; check the PC shows 已连接 relay, then scan again",
         )
         .await;
-        return Err(RelayError::Other("PC offline during pairing initiate".into()));
+        return Err(RelayError::Other(
+            "PC offline during pairing initiate".into(),
+        ));
     };
 
     let pairing_token = Uuid::new_v4().to_string();
@@ -133,7 +132,9 @@ pub async fn handle_pairing_initiate(
             "PC is not connected to the relay; check the PC shows 已连接 relay, then scan again",
         )
         .await;
-        return Err(RelayError::Other("PC unreachable during pairing initiate".into()));
+        return Err(RelayError::Other(
+            "PC unreachable during pairing initiate".into(),
+        ));
     }
 
     // The PC owns the key material now; persist the binding and consume the
@@ -215,32 +216,48 @@ mod tests {
     }
 
     async fn seed_bound_pairing(state: &AppState, pc: &str, phone: &str, token: &str) {
-        state.db.register_device(pc.to_string(), "pc-ed25519".into()).await.unwrap();
-        state.db.register_device(phone.to_string(), "ph-ed25519".into()).await.unwrap();
-        let token = token.to_string();
-        state.db
-            .create_pairing(token.to_string(), pc.to_string(), phone.to_string(), "pc-x25519".into())
+        state
+            .db
+            .register_device(pc.to_string(), "pc-ed25519".into())
             .await
             .unwrap();
-        state.db.blocking(move |c| {
-            c.execute(
-                "INSERT INTO accounts (account_id, credentials, auth_token, email) \
+        state
+            .db
+            .register_device(phone.to_string(), "ph-ed25519".into())
+            .await
+            .unwrap();
+        let token = token.to_string();
+        state
+            .db
+            .create_pairing(
+                token.to_string(),
+                pc.to_string(),
+                phone.to_string(),
+                "pc-x25519".into(),
+            )
+            .await
+            .unwrap();
+        state
+            .db
+            .blocking(move |c| {
+                c.execute(
+                    "INSERT INTO accounts (account_id, credentials, auth_token, email) \
                  VALUES ('acct', '{}', 'tok', 'a@example.com')",
-                [],
-            )?;
-            c.execute(
-                "UPDATE pairings SET bound = 1, account_id = 'acct' WHERE pairing_id = ?1",
-                rusqlite::params![token.clone()],
-            )?;
-            c.execute(
-                "INSERT INTO subscriptions (account_id, plan, active, expires_at) \
+                    [],
+                )?;
+                c.execute(
+                    "UPDATE pairings SET bound = 1, account_id = 'acct' WHERE pairing_id = ?1",
+                    rusqlite::params![token.clone()],
+                )?;
+                c.execute(
+                    "INSERT INTO subscriptions (account_id, plan, active, expires_at) \
                  VALUES ('acct', 'monthly', 1, 9999999999999)",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -327,7 +344,11 @@ mod tests {
     async fn resume_works_without_active_subscription() {
         let state = app_state();
         seed_bound_pairing(&state, "pc", "phone", "token").await;
-        state.db.deactivate_subscription("acct".into()).await.unwrap();
+        state
+            .db
+            .deactivate_subscription("acct".into())
+            .await
+            .unwrap();
 
         let (pc_tx, _pc_rx) = mpsc::channel::<String>(8);
         state.connections.insert("pc", 1, pc_tx);
@@ -356,7 +377,11 @@ mod tests {
     #[tokio::test]
     async fn reregister_within_old_code_ttl_replaces_stale_code() {
         let state = app_state();
-        state.db.register_device("pc".into(), "pc-ed25519".into()).await.unwrap();
+        state
+            .db
+            .register_device("pc".into(), "pc-ed25519".into())
+            .await
+            .unwrap();
         state
             .db
             .register_pairing_code("OLDCODE1".into(), "pc".into(), 120)
@@ -364,18 +389,32 @@ mod tests {
             .unwrap();
         // Same PC re-registers a fresh code while the old one is still in
         // its TTL (used or not). This must not fail on the PRIMARY KEY.
-        state.db.mark_pairing_code_used("OLDCODE1".into()).await.unwrap();
+        state
+            .db
+            .mark_pairing_code_used("OLDCODE1".into())
+            .await
+            .unwrap();
         state
             .db
             .register_pairing_code("NEWCODE2".into(), "pc".into(), 120)
             .await
             .unwrap();
         assert_eq!(
-            state.db.take_pairing_code("NEWCODE2".into()).await.unwrap().as_deref(),
+            state
+                .db
+                .take_pairing_code("NEWCODE2".into())
+                .await
+                .unwrap()
+                .as_deref(),
             Some("pc")
         );
         assert!(
-            state.db.take_pairing_code("OLDCODE1".into()).await.unwrap().is_none(),
+            state
+                .db
+                .take_pairing_code("OLDCODE1".into())
+                .await
+                .unwrap()
+                .is_none(),
             "stale code replaced"
         );
     }
@@ -472,7 +511,11 @@ mod tests {
     #[tokio::test]
     async fn initiate_rebinds_prior_pairings_to_rotated_phone_identity() {
         let state = app_state();
-        state.db.register_device("pc".into(), "pc-ed".into()).await.unwrap();
+        state
+            .db
+            .register_device("pc".into(), "pc-ed".into())
+            .await
+            .unwrap();
         state
             .db
             .register_device("phone-old".into(), "ph-ed".into())
@@ -480,7 +523,12 @@ mod tests {
             .unwrap();
         state
             .db
-            .create_pairing("old-token".into(), "pc".into(), "phone-old".into(), "pc-x".into())
+            .create_pairing(
+                "old-token".into(),
+                "pc".into(),
+                "phone-old".into(),
+                "pc-x".into(),
+            )
             .await
             .unwrap();
         state
@@ -559,7 +607,10 @@ mod tests {
         .await;
         assert!(result.is_err(), "offline PC must not produce a success");
 
-        let text = phone_rx.recv().await.expect("phone receives an explicit error");
+        let text = phone_rx
+            .recv()
+            .await
+            .expect("phone receives an explicit error");
         let env: Envelope = serde_json::from_str(&text).unwrap();
         match env.into_message().unwrap() {
             Message::PairingConfirm(confirm) => {
@@ -671,10 +722,8 @@ pub async fn handle_pairing_resume(
         pairing_token = %req.pairing_token,
         "pairing resume requested"
     );
-    let Some((pc_device_id, paired_phone, _account_id, pc_x25519_pubkey)) = state
-        .db
-        .pairing_by_token(req.pairing_token.clone())
-        .await?
+    let Some((pc_device_id, paired_phone, _account_id, pc_x25519_pubkey)) =
+        state.db.pairing_by_token(req.pairing_token.clone()).await?
     else {
         tracing::warn!(pairing_token = %req.pairing_token, "resume: pairing token unknown");
         send_pairing_error(tx, "pairing token unknown; scan a new code").await;

@@ -52,6 +52,7 @@ fn run_session_until_usage(mock: &MockHarness, expected_updates: usize) -> Vec<C
         mcp_servers: Vec::new(),
         harness_endpoint: Some(mock.endpoint()),
         agent_preset: None,
+        codex_app_server: None,
     };
     let worker = std::thread::spawn(move || {
         dsh_bridge::run_harness_session(

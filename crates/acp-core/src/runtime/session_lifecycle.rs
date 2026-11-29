@@ -164,7 +164,7 @@ async fn load_existing_session(
 
     let load_req =
         LoadSessionRequest::new(session_id.clone(), PathBuf::from(&config.workspace_root))
-            .mcp_servers(config.mcp_servers.clone());
+            .mcp_servers(crate::to_acp_servers(&config.mcp_servers));
     let load_response = connection
         .send_request(load_req)
         .block_task()
@@ -188,7 +188,7 @@ async fn start_new_session(
     config: &SessionConfig,
 ) -> anyhow::Result<(ActiveSession<'static, Agent>, SessionConfigState)> {
     let new_request = NewSessionRequest::new(PathBuf::from(&config.workspace_root))
-        .mcp_servers(config.mcp_servers.clone());
+        .mcp_servers(crate::to_acp_servers(&config.mcp_servers));
     let new_response = connection
         .send_request_to(Agent, new_request)
         .block_task()
@@ -249,6 +249,7 @@ mod tests {
             mcp_servers: Vec::new(),
             harness_endpoint: None,
             agent_preset: None,
+            codex_app_server: None,
         }
     }
 
@@ -288,12 +289,12 @@ mod tests {
         config.mcp_servers = vec![mcp_server];
 
         let new_request = NewSessionRequest::new(PathBuf::from(&config.workspace_root))
-            .mcp_servers(config.mcp_servers.clone());
+            .mcp_servers(crate::to_acp_servers(&config.mcp_servers));
         let load_request = LoadSessionRequest::new(
             config.resume_session_id.clone().unwrap(),
             PathBuf::from(&config.workspace_root),
         )
-        .mcp_servers(config.mcp_servers.clone());
+        .mcp_servers(crate::to_acp_servers(&config.mcp_servers));
 
         let new_request_json = serde_json::to_value(new_request).unwrap();
         let load_request_json = serde_json::to_value(load_request).unwrap();

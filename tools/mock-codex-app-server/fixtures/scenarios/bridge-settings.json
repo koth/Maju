@@ -1,0 +1,156 @@
+{
+  "name": "bridge-settings",
+  "description": "Same-provider model and effort changes use thread/settings/update and emit config state.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_settings",
+              "sessionId": "thr_settings",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_settings.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "gpt-5.1-codex",
+                "model": "gpt-5.1-codex",
+                "displayName": "GPT-5.1 Codex",
+                "hidden": false,
+                "supportedReasoningEfforts": [
+                  {"reasoningEffort": "medium", "description": "Medium"},
+                  {"reasoningEffort": "high", "description": "High"}
+                ],
+                "defaultReasoningEffort": "medium",
+                "isDefault": true
+              },
+              {
+                "id": "gpt-5.1",
+                "model": "gpt-5.1",
+                "displayName": "GPT-5.1",
+                "hidden": false,
+                "supportedReasoningEfforts": [
+                  {"reasoningEffort": "medium", "description": "Medium"}
+                ],
+                "defaultReasoningEffort": "medium",
+                "isDefault": false
+              }
+            ],
+            "nextCursor": "page-2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list-page-2",
+      "expect": {
+        "kind": "request",
+        "method": "model/list",
+        "params": {"cursor": "page-2"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "data": [
+              {
+                "id": "o3",
+                "model": "o3",
+                "displayName": "o3",
+                "hidden": false,
+                "supportedReasoningEfforts": [
+                  {"reasoningEffort": "high", "description": "High"}
+                ],
+                "defaultReasoningEffort": "high",
+                "isDefault": false
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "set-model",
+      "expect": {
+        "kind": "request",
+        "method": "thread/settings/update",
+        "params": {"threadId": "thr_settings", "model": "gpt-5.1"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        }
+      ]
+    },
+    {
+      "name": "set-effort",
+      "expect": {
+        "kind": "request",
+        "method": "thread/settings/update",
+        "params": {"threadId": "thr_settings", "model": "gpt-5.1", "effort": "high"}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {}
+        }
+      ]
+    }
+  ]
+}

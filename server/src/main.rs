@@ -35,9 +35,7 @@ async fn main() -> Result<()> {
     if !state.config.resend_api_key.is_empty() && !state.config.resend_from.is_empty() {
         tokio::spawn(http_auth::run(state.clone(), state.config.auth_http_addr));
     } else {
-        tracing::warn!(
-            "RESEND_API_KEY / RELAY_MAIL_FROM not set; passwordless login disabled"
-        );
+        tracing::warn!("RESEND_API_KEY / RELAY_MAIL_FROM not set; passwordless login disabled");
     }
 
     tokio::select! {

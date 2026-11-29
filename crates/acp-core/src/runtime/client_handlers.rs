@@ -3074,6 +3074,7 @@ mod tests {
             mcp_servers: Vec::new(),
             harness_endpoint: None,
             agent_preset: None,
+            codex_app_server: None,
         }
     }
 

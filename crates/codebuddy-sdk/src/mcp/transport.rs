@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use serde_json::{Value, json};
-use tokio::sync::Mutex;
 use crate::error::SdkError;
 use crate::mcp::server::SdkMcpServer;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 /// How to forward a JSON-RPC message from an SDK MCP server back to the
 /// CLI on the `mcp_response` control reply. Wired by the session's query
 /// layer.
@@ -17,7 +17,10 @@ pub struct SdkControlServerTransport {
 }
 impl SdkControlServerTransport {
     pub fn new(server_name: impl Into<String>, forwarder: McpMessageForwarder) -> Self {
-        Self { server_name: server_name.into(), forwarder }
+        Self {
+            server_name: server_name.into(),
+            forwarder,
+        }
     }
     pub fn send(&self, message: Value) {
         (self.forwarder)(&self.server_name, message);

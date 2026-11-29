@@ -75,7 +75,10 @@ pub enum ActionError {
     /// The page could not be attached to, so nothing could be done to it.
     Session(String),
     /// The action needs an element but was given a point, or the reverse.
-    WrongTarget { action: String, reason: &'static str },
+    WrongTarget {
+        action: String,
+        reason: &'static str,
+    },
     /// A coordinate outside the viewport, or a non-finite one.
     BadPoint { x: f64, y: f64 },
 }
@@ -141,9 +144,7 @@ pub fn parse_action(
         "double_click" | "dblclick" => Ok(Action::DoubleClick),
         "fill" | "set_value" => Ok(Action::Fill(value.unwrap_or_default().to_string())),
         "type" | "type_text" => Ok(Action::Type(value.unwrap_or_default().to_string())),
-        "press" | "press_key" => Ok(Action::Press(
-            value.unwrap_or_default().trim().to_string(),
-        )),
+        "press" | "press_key" => Ok(Action::Press(value.unwrap_or_default().trim().to_string())),
         "scroll" => {
             let (dx, dy) = scroll.unwrap_or((0.0, 0.0));
             if dx == 0.0 && dy == 0.0 {
@@ -191,8 +192,14 @@ pub async fn perform(
             let position = call_on(client, session, index, backend_id, MEASURE)
                 .await?
                 .ok_or(ActionError::Unpositioned { index })?;
-            let x = position.get("x").and_then(Value::as_f64).unwrap_or_default();
-            let y = position.get("y").and_then(Value::as_f64).unwrap_or_default();
+            let x = position
+                .get("x")
+                .and_then(Value::as_f64)
+                .unwrap_or_default();
+            let y = position
+                .get("y")
+                .and_then(Value::as_f64)
+                .unwrap_or_default();
             wheel(client, session, x, y, *dx, *dy).await
         }
         (Target::Point { x, y }, Action::Click) => click_point(client, session, x, y, 1).await,
@@ -319,8 +326,14 @@ async fn click_element(
     };
     // A zero-sized target is usually a hidden node; clicking (0,0)-ish would
     // hit whatever sits at the page corner instead of the element asked for.
-    let width = position.get("w").and_then(Value::as_f64).unwrap_or_default();
-    let height = position.get("h").and_then(Value::as_f64).unwrap_or_default();
+    let width = position
+        .get("w")
+        .and_then(Value::as_f64)
+        .unwrap_or_default();
+    let height = position
+        .get("h")
+        .and_then(Value::as_f64)
+        .unwrap_or_default();
     if width <= 0.0 || height <= 0.0 {
         return Err(ActionError::Unpositioned { index });
     }
@@ -359,7 +372,11 @@ async fn press_key(client: &CdpClient, session: &str, key: KeyDef) -> Result<(),
     // A key that produces text uses `keyDown` so the text arrives with the
     // event; a key that only moves the caret or focus must use `rawKeyDown`,
     // which is the type the browser handles as a real key press.
-    let down = if key.text.is_some() { "keyDown" } else { "rawKeyDown" };
+    let down = if key.text.is_some() {
+        "keyDown"
+    } else {
+        "rawKeyDown"
+    };
     let mut params = json!({
         "type": down,
         "key": key.key,
@@ -659,7 +676,11 @@ mod tests {
             assert!(key_def(name).is_some(), "{name} should be known");
         }
         assert_eq!(key_def("Enter").unwrap().text, Some("\r"));
-        assert_eq!(key_def("Tab").unwrap().text, None, "Tab must not insert text");
+        assert_eq!(
+            key_def("Tab").unwrap().text,
+            None,
+            "Tab must not insert text"
+        );
     }
 
     #[test]

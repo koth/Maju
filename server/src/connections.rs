@@ -34,16 +34,13 @@ impl Connections {
     }
 
     pub fn insert(&self, device_id: &str, connection_id: ConnectionId, tx: mpsc::Sender<String>) {
-        self.map
-            .lock()
-            .expect("connections mutex poisoned")
-            .insert(
-                device_id.to_string(),
-                ConnectionEntry {
-                    id: connection_id,
-                    tx,
-                },
-            );
+        self.map.lock().expect("connections mutex poisoned").insert(
+            device_id.to_string(),
+            ConnectionEntry {
+                id: connection_id,
+                tx,
+            },
+        );
     }
 
     /// Remove an entry only if it still belongs to `connection_id`. A quick

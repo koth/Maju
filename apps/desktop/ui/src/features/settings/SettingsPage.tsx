@@ -2310,11 +2310,14 @@ export function SettingsPage({
         >
           {agent.installed ? "已安装" : "未安装"}
         </span>
-        {isDsh && agent.installed && dshCurrent && (
+        {agent.installed && (agent.current_version || (isDsh && dshCurrent)) && (
           <span className="settings-agent-version">
-            {`v${dshCurrent}`}
-            {dshLatest && dshLatest !== dshCurrent ? ` → v${dshLatest}` : ""}
+            {`v${agent.current_version ?? dshCurrent}`}
+            {isDsh && dshLatest && dshLatest !== dshCurrent ? ` → v${dshLatest}` : ""}
           </span>
+        )}
+        {!agent.installed && agent.error && (
+          <div className="settings-agent-error">{agent.error}</div>
         )}
         <div className="settings-row-actions">
           {agent.installed ? (

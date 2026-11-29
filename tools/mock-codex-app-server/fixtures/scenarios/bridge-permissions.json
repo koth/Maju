@@ -1,0 +1,163 @@
+{
+  "name": "bridge-permissions",
+  "description": "Additional network permission request is approved as a granted subset for the turn.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {"kind": "request", "method": "thread/start", "params": {"model": "gpt-5.1-codex"}},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "thread": {
+              "id": "thr_permissions",
+              "sessionId": "thr_permissions",
+              "preview": "",
+              "ephemeral": false,
+              "modelProvider": "openai",
+              "createdAt": 1730910000,
+              "updatedAt": 1730910000,
+              "status": {"type": "idle"},
+              "path": "/tmp/mock-codex-home/sessions/thr_permissions.jsonl",
+              "cwd": "/workspace",
+              "cliVersion": "0.146.0",
+              "source": "appServer",
+              "turns": []
+            },
+            "model": "gpt-5.1-codex",
+            "modelProvider": "openai",
+            "cwd": "/workspace",
+            "approvalPolicy": "untrusted",
+            "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true},
+            "reasoningEffort": "medium"
+          }
+        }
+      ]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {"data": [], "nextCursor": null}
+        }
+      ]
+    },
+    {
+      "name": "turn-start",
+      "expect": {
+        "kind": "request",
+        "method": "turn/start",
+        "params": {"threadId": "thr_permissions", "input": [{"type": "text", "text": "Need network"}]}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "turn": {
+              "id": "turn_permissions_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": null,
+              "durationMs": null
+            }
+          }
+        },
+        {
+          "method": "turn/started",
+          "params": {
+            "threadId": "thr_permissions",
+            "turn": {
+              "id": "turn_permissions_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "inProgress",
+              "error": null,
+              "startedAt": 1730910001
+            }
+          }
+        },
+        {
+          "method": "item/permissions/requestApproval",
+          "id": 11,
+          "params": {
+            "threadId": "thr_permissions",
+            "turnId": "turn_permissions_1",
+            "itemId": "network-permission",
+            "startedAtMs": 1730910001500,
+            "cwd": "/workspace",
+            "reason": "network needed",
+            "permissions": {
+              "network": {"enabled": true},
+              "fileSystem": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "grant",
+      "expect": {
+        "kind": "response",
+        "id": 11,
+        "result": {
+          "permissions": {
+            "network": {"enabled": true},
+            "fileSystem": null
+          },
+          "scope": "turn"
+        }
+      },
+      "send": [
+        {
+          "method": "serverRequest/resolved",
+          "params": {"threadId": "thr_permissions", "requestId": 11}
+        },
+        {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "thr_permissions",
+            "turn": {
+              "id": "turn_permissions_1",
+              "items": [],
+              "itemsView": "full",
+              "status": "completed",
+              "error": null,
+              "startedAt": 1730910001,
+              "completedAt": 1730910003,
+              "durationMs": 2000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -2903,6 +2903,9 @@ pub struct AgentCliStatus {
     /// an upgrade hint.
     #[serde(default)]
     pub latest_version: Option<String>,
+    /// Actionable detection/install problem, separate from "not installed".
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

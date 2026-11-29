@@ -1,0 +1,60 @@
+{
+  "name": "bridge-remote-config",
+  "description": "Remote thread start carries thread-scoped MCP config and token usage maps through SSH stdio.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {"kind": "request", "method": "initialize", "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}},
+      "send": [{"id": "${request.id}", "result": {"userAgent": "mock-codex-app-server/0.1.0", "codexHome": "/tmp/mock-codex-home", "platformFamily": "unix", "platformOs": "linux"}}]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "thread-start",
+      "expect": {
+        "kind": "request",
+        "method": "thread/start",
+        "params": {
+          "model": "gpt-5.1-codex",
+          "config": {
+            "mcp_servers": {
+              "kodex-web-tools": {
+                "url": "http://127.0.0.1:3456/mcp",
+                "required": true
+              }
+            }
+          }
+        }
+      },
+      "send": [{
+        "id": "${request.id}",
+        "result": {
+          "thread": {"id": "thr_remote_cfg", "sessionId": "thr_remote_cfg", "preview": "", "ephemeral": false, "modelProvider": "openai", "createdAt": 1730910000, "updatedAt": 1730910000, "status": {"type": "idle"}, "path": "/tmp/mock-codex-home/sessions/thr_remote_cfg.jsonl", "cwd": "/workspace", "cliVersion": "0.146.0", "source": "appServer", "turns": []},
+          "model": "gpt-5.1-codex", "modelProvider": "openai", "cwd": "/workspace", "approvalPolicy": "untrusted", "sandbox": {"type": "workspaceWrite", "writableRoots": ["/workspace"], "networkAccess": true}, "reasoningEffort": "medium"
+        }
+      }]
+    },
+    {
+      "name": "model-list",
+      "expect": {"kind": "request", "method": "model/list"},
+      "send": [
+        {"id": "${request.id}", "result": {"data": [], "nextCursor": null}},
+        {
+          "method": "thread/tokenUsage/updated",
+          "params": {
+            "threadId": "thr_remote_cfg",
+            "turnId": "turn-remote",
+            "tokenUsage": {
+              "total": {"totalTokens": 30, "inputTokens": 20, "cachedInputTokens": 4, "cacheWriteInputTokens": 0, "outputTokens": 10, "reasoningOutputTokens": 2},
+              "last": {"totalTokens": 15, "inputTokens": 10, "cachedInputTokens": 2, "cacheWriteInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 1},
+              "modelContextWindow": 4096
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

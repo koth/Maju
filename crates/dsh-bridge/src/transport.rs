@@ -472,9 +472,7 @@ impl HttpClient {
                 .filter_map(|entry| entry.event.get("seq").and_then(Value::as_u64))
                 .max()
                 .unwrap_or(0)),
-            Err(error) => {
-                parse_past_cursor(&error.to_string()).ok_or(error)
-            }
+            Err(error) => parse_past_cursor(&error.to_string()).ok_or(error),
         }
     }
 
@@ -796,7 +794,8 @@ fn parse_past_cursor(message: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-fn remote_endpoint(method: &str) -> anyhow::Result<&'static str> {    match method {
+fn remote_endpoint(method: &str) -> anyhow::Result<&'static str> {
+    match method {
         "session.create" => Ok("session/create"),
         "session.fork" => Ok("session/fork"),
         "session.prompt" => Ok("session/prompt"),
@@ -1281,7 +1280,8 @@ mod tests {
     /// reached the host, so the turn kept streaming and the button looked dead
     /// (the RPC error was invisible: `cancel_prompt` is fire-and-forget).
     #[test]
-    fn remote_payload_session_cancel_nests_under_request() {        let payload = SessionCancelPayload {
+    fn remote_payload_session_cancel_nests_under_request() {
+        let payload = SessionCancelPayload {
             session_id: "session-1".into(),
         };
         let wire = remote_payload("session/cancel", serde_json::to_value(payload).unwrap());

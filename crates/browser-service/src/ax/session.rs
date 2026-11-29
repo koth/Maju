@@ -39,7 +39,10 @@ impl std::fmt::Display for AxError {
             AxError::Cdp(error) => write!(formatter, "accessibility capture failed: {error}"),
             AxError::NoPage => write!(formatter, "the browser has no page to capture"),
             AxError::Shape(detail) => {
-                write!(formatter, "accessibility capture got an unexpected answer: {detail}")
+                write!(
+                    formatter,
+                    "accessibility capture got an unexpected answer: {detail}"
+                )
             }
         }
     }
@@ -122,7 +125,11 @@ pub async fn capture(
     // Detach even on failure: a leaked session holds a target the next capture
     // may want to attach to.
     let _ = client
-        .call("Target.detachFromTarget", json!({ "sessionId": session }), None)
+        .call(
+            "Target.detachFromTarget",
+            json!({ "sessionId": session }),
+            None,
+        )
         .await;
     result
 }
@@ -144,7 +151,11 @@ pub async fn act(
     prepare_session(client, &session).await;
     let result = action::perform(client, &session, target, action).await;
     let _ = client
-        .call("Target.detachFromTarget", json!({ "sessionId": session }), None)
+        .call(
+            "Target.detachFromTarget",
+            json!({ "sessionId": session }),
+            None,
+        )
         .await;
     result
 }
@@ -197,7 +208,11 @@ pub async fn viewport(
             .map_err(AxError::from),
     };
     let _ = client
-        .call("Target.detachFromTarget", json!({ "sessionId": session }), None)
+        .call(
+            "Target.detachFromTarget",
+            json!({ "sessionId": session }),
+            None,
+        )
         .await;
     result
 }
@@ -278,7 +293,11 @@ pub async fn evaluate_on_page(
     let session = attach(client, target_id).await?;
     let value = self::evaluate(client, &session, expression).await;
     let _ = client
-        .call("Target.detachFromTarget", json!({ "sessionId": session }), None)
+        .call(
+            "Target.detachFromTarget",
+            json!({ "sessionId": session }),
+            None,
+        )
         .await;
     value
 }
@@ -299,9 +318,7 @@ async fn prepare_session(client: &CdpClient, session: &str) {
     let _ = client
         .call("Accessibility.enable", json!({}), Some(session))
         .await;
-    let _ = client
-        .call("Page.enable", json!({}), Some(session))
-        .await;
+    let _ = client.call("Page.enable", json!({}), Some(session)).await;
     let _ = client
         .call(
             "Emulation.setFocusEmulationEnabled",
@@ -340,11 +357,7 @@ async fn probe_signature(client: &CdpClient, session: &str) -> String {
 }
 
 /// `Runtime.evaluate` with `returnByValue`, unwrapped to the JS value.
-async fn evaluate(
-    client: &CdpClient,
-    session: &str,
-    expression: &str,
-) -> Result<Value, AxError> {
+async fn evaluate(client: &CdpClient, session: &str, expression: &str) -> Result<Value, AxError> {
     let answer = client
         .call(
             "Runtime.evaluate",

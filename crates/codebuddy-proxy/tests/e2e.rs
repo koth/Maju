@@ -33,7 +33,11 @@ async fn test_models() {
         return;
     }
     let c = client().await;
-    let resp = c.get(format!("{}/v1/models", base_url())).send().await.unwrap();
+    let resp = c
+        .get(format!("{}/v1/models", base_url()))
+        .send()
+        .await
+        .unwrap();
     let data: Value = resp.json().await.unwrap();
     assert_eq!(data["object"], "list");
     assert!(data["data"].as_array().unwrap().len() > 0);
@@ -56,7 +60,9 @@ async fn test_non_streaming() {
     )
     .await;
     assert_eq!(data["object"], "chat.completion");
-    let text = data["choices"][0]["message"]["content"].as_str().unwrap_or("");
+    let text = data["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("");
     assert!(text.contains("PONG"), "content: {text}");
 }
 #[tokio::test]
@@ -122,8 +128,13 @@ async fn test_session_reuse() {
         return;
     }
     let c = client().await;
-    let sid = format!("e2e-reuse-{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+    let sid = format!(
+        "e2e-reuse-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    );
     let r1 = c
         .post(format!("{}/v1/chat/completions", base_url()))
         .header("content-type", "application/json")
@@ -138,7 +149,12 @@ async fn test_session_reuse() {
         .unwrap();
     assert_eq!(r1.headers().get("x-session-id").unwrap(), &sid);
     let j1: Value = r1.json().await.unwrap();
-    assert!(j1["choices"][0]["message"]["content"].as_str().unwrap_or("").contains("OK"));
+    assert!(
+        j1["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .contains("OK")
+    );
     let r2 = c
         .post(format!("{}/v1/chat/completions", base_url()))
         .header("content-type", "application/json")
@@ -152,7 +168,13 @@ async fn test_session_reuse() {
         .await
         .unwrap();
     let j2: Value = r2.json().await.unwrap();
-    let ans = j2["choices"][0]["message"]["content"].as_str().unwrap_or("").to_uppercase();
+    let ans = j2["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .to_uppercase();
     assert!(ans.contains("BANANA"), "recalled: {ans}");
-    let _ = c.delete(format!("{}/v1/sessions/{}", base_url(), sid)).send().await;
+    let _ = c
+        .delete(format!("{}/v1/sessions/{}", base_url(), sid))
+        .send()
+        .await;
 }

@@ -237,7 +237,10 @@ mod tests {
     #[test]
     fn an_identical_capture_reports_the_fixed_sentence() {
         let lines = rendered(&[(1, 1, "heading Hi"), (2, 1, "button Go")]);
-        assert_eq!(diff(&lines, &lines, DiffOptions::default()), Diff::Unchanged);
+        assert_eq!(
+            diff(&lines, &lines, DiffOptions::default()),
+            Diff::Unchanged
+        );
         assert_eq!(
             Diff::Unchanged.text(),
             Some("There has been no change in the accessibility tree.")
@@ -260,8 +263,14 @@ mod tests {
         let after = rendered(&[(1, 1, "textbox Email, Value: a@b.c"), (2, 1, "button Go")]);
         let text = diff(&before, &after, relaxed()).text().unwrap().to_string();
         assert!(text.starts_with(DIFF_HEADER), "got {text:?}");
-        assert!(text.contains("\n~\t1 textbox Email, Value: a@b.c"), "got {text:?}");
-        assert!(!text.contains("button Go"), "unchanged lines are not re-sent");
+        assert!(
+            text.contains("\n~\t1 textbox Email, Value: a@b.c"),
+            "got {text:?}"
+        );
+        assert!(
+            !text.contains("button Go"),
+            "unchanged lines are not re-sent"
+        );
     }
 
     #[test]
@@ -282,7 +291,10 @@ mod tests {
         let after = rendered(&[(11, 1, "button B")]);
         match diff(&before, &after, relaxed()) {
             Diff::Changed(text) => {
-                assert!(!text.contains("button B"), "unchanged line re-sent: {text:?}");
+                assert!(
+                    !text.contains("button B"),
+                    "unchanged line re-sent: {text:?}"
+                );
                 assert!(text.contains("Removed element IDs: 10"), "got {text:?}");
             }
             other => panic!("a removal is still a change, got {other:?}"),

@@ -1,7 +1,7 @@
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use crate::adapter::{AdapterOptions, build_session_options, run_non_streaming, run_streaming};
+use crate::logging::append_codebuddy_proxy_log;
+use crate::openai_types::OaiChatRequest;
+use crate::session_pool::{ContextResetRequest, SessionPool, tool_signature_of};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -10,11 +10,11 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tokio::net::TcpListener;
-use crate::adapter::{AdapterOptions, build_session_options, run_non_streaming, run_streaming};
-use crate::logging::append_codebuddy_proxy_log;
-use crate::openai_types::OaiChatRequest;
-use crate::session_pool::{ContextResetRequest, SessionPool, tool_signature_of};
 pub struct ProxyConfig {
     pub port: u16,
     pub default_model: String,
@@ -43,7 +43,10 @@ pub struct ProxyConfig {
     /// launcher.
     pub debug: bool,
 }
-pub async fn run(cfg: ProxyConfig, mut shutdown: tokio::sync::oneshot::Receiver<()>) -> anyhow::Result<()> {
+pub async fn run(
+    cfg: ProxyConfig,
+    mut shutdown: tokio::sync::oneshot::Receiver<()>,
+) -> anyhow::Result<()> {
     // Ensure the unified working directory exists. The CLI spawns every
     // session here (not in the client's project dir, which may not exist on
     // the proxy's machine — the proxy may run on a different OS than the
@@ -55,10 +58,7 @@ pub async fn run(cfg: ProxyConfig, mut shutdown: tokio::sync::oneshot::Receiver<
                 workdir.display(),
             ));
         } else {
-            append_codebuddy_proxy_log(&format!(
-                "workdir_ensured path={}",
-                workdir.display(),
-            ));
+            append_codebuddy_proxy_log(&format!("workdir_ensured path={}", workdir.display(),));
         }
     }
     let pool = Arc::new(SessionPool::new(
@@ -132,7 +132,10 @@ async fn handle_request(
     if method == Method::DELETE && path.starts_with("/v1/sessions/") {
         let id = path.trim_start_matches("/v1/sessions/").to_string();
         pool.evict(&id).await;
-        return Ok(json_response(StatusCode::OK, &json!({"ok": true, "sessionId": id})));
+        return Ok(json_response(
+            StatusCode::OK,
+            &json!({"ok": true, "sessionId": id}),
+        ));
     }
     append_codebuddy_proxy_log(&format!("not_found path={path}"));
     Ok(json_response(
@@ -202,7 +205,8 @@ async fn handle_chat(
             &json!({"error": {"message": "messages must be a non-empty array", "type": "invalid_request_error"}}),
         ));
     }
-    let (session_id, sid_source) = match resolve_session_id(sid_header.as_deref(), &chat_req.extra) {
+    let (session_id, sid_source) = match resolve_session_id(sid_header.as_deref(), &chat_req.extra)
+    {
         Some((id, src)) => (id, src),
         None => {
             append_codebuddy_proxy_log("chat missing_session_id");
@@ -215,7 +219,8 @@ async fn handle_chat(
     // Dump the full first request body once per process for debugging the initial prompt assembly.
     static FIRST_REQUEST_DUMPED: AtomicBool = AtomicBool::new(false);
     if !FIRST_REQUEST_DUMPED.swap(true, Ordering::SeqCst) {
-        let pretty = serde_json::to_string_pretty(&chat_req).unwrap_or_else(|e| format!("<serialize error: {e}>"));
+        let pretty = serde_json::to_string_pretty(&chat_req)
+            .unwrap_or_else(|e| format!("<serialize error: {e}>"));
         let header = format!(
             "first_request session_id={session_id} model={} stream={} tools={} messages={}",
             chat_req.model.as_deref().unwrap_or("<default>"),
@@ -233,7 +238,11 @@ async fn handle_chat(
         chat_req.stream.unwrap_or(false),
         chat_req.tools.as_ref().map(Vec::len).unwrap_or(0),
         chat_req.messages.len(),
-        if tool_sig.is_empty() { "<none>" } else { &tool_sig },
+        if tool_sig.is_empty() {
+            "<none>"
+        } else {
+            &tool_sig
+        },
         context_reset,
         context_epoch,
     ));
@@ -296,7 +305,14 @@ async fn handle_chat(
                     .header("cache-control", "no-cache")
                     .header("x-session-id", &session_id)
                     .header("x-session-epoch", entry_epoch.to_string())
-                    .header("x-context-reset", if is_new && (context_reset || context_epoch.is_some()) { "1" } else { "0" })
+                    .header(
+                        "x-context-reset",
+                        if is_new && (context_reset || context_epoch.is_some()) {
+                            "1"
+                        } else {
+                            "0"
+                        },
+                    )
                     .header("x-accel-buffering", "no")
                     .body(Full::new(Bytes::from(body)))
                     .unwrap())
@@ -330,7 +346,14 @@ async fn handle_chat(
                     .header("content-type", "application/json")
                     .header("x-session-id", &session_id)
                     .header("x-session-epoch", entry_epoch.to_string())
-                    .header("x-context-reset", if is_new && (context_reset || context_epoch.is_some()) { "1" } else { "0" })
+                    .header(
+                        "x-context-reset",
+                        if is_new && (context_reset || context_epoch.is_some()) {
+                            "1"
+                        } else {
+                            "0"
+                        },
+                    )
                     .body(Full::new(Bytes::from(body)))
                     .unwrap())
             }

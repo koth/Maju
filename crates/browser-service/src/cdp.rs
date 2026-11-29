@@ -48,7 +48,9 @@ pub enum CdpError {
 impl std::fmt::Display for CdpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CdpError::Connect(detail) => write!(formatter, "cannot connect to CDP endpoint: {detail}"),
+            CdpError::Connect(detail) => {
+                write!(formatter, "cannot connect to CDP endpoint: {detail}")
+            }
             CdpError::Discovery(detail) => {
                 write!(formatter, "CDP endpoint discovery failed: {detail}")
             }
@@ -120,9 +122,12 @@ impl Wire {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, oneshot::Sender<Result<Value, CdpError>>>>
-    {
-        self.pending.lock().unwrap_or_else(|poison| poison.into_inner())
+    fn lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<u64, oneshot::Sender<Result<Value, CdpError>>>> {
+        self.pending
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 }
 
@@ -148,12 +153,7 @@ impl CdpClient {
         let (done_tx, done_rx) = watch::channel(false);
         let wire = Arc::new(Wire::default());
 
-        tokio::spawn(drive_writer(
-            sink,
-            outbound_rx,
-            done_rx,
-            Arc::clone(&wire),
-        ));
+        tokio::spawn(drive_writer(sink, outbound_rx, done_rx, Arc::clone(&wire)));
         tokio::spawn(drive_reader(
             stream,
             Arc::clone(&wire),
@@ -239,9 +239,7 @@ async fn resolve_ws_url(endpoint: &str) -> Result<String, CdpError> {
         .get("webSocketDebuggerUrl")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| {
-            CdpError::Discovery("/json/version has no webSocketDebuggerUrl".to_string())
-        })
+        .ok_or_else(|| CdpError::Discovery("/json/version has no webSocketDebuggerUrl".to_string()))
 }
 
 /// Reduce an endpoint to the `http://host:port` base serving `/json/version`.
@@ -358,7 +356,9 @@ async fn fetch_json_version(base: &str) -> Result<String, CdpError> {
 fn split_host_port(authority: &str) -> Result<(String, u16), CdpError> {
     if let Some(rest) = authority.strip_prefix('[') {
         let (host, tail) = rest.split_once(']').ok_or_else(|| {
-            CdpError::Connect(format!("endpoint host {authority:?} has no closing bracket"))
+            CdpError::Connect(format!(
+                "endpoint host {authority:?} has no closing bracket"
+            ))
         })?;
         let port = match tail.strip_prefix(':') {
             Some(port) => port.parse().map_err(|_| {
@@ -730,9 +730,7 @@ mod tests {
 
     #[tokio::test]
     async fn error_responses_become_protocol_errors() {
-        let fake = serve(|_| {
-            json!({ "error": { "code": -32000, "message": "Target closed" } })
-        });
+        let fake = serve(|_| json!({ "error": { "code": -32000, "message": "Target closed" } }));
         let client = CdpClient::connect(&fake.endpoint("/devtools/browser/test-browser"))
             .await
             .unwrap();

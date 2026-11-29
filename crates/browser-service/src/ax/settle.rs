@@ -71,7 +71,9 @@ where
         }
         // Never sleep past the deadline: a slow poll should shorten the wait,
         // not extend it.
-        let sleep_for = options.poll.min(deadline.saturating_duration_since(Instant::now()));
+        let sleep_for = options
+            .poll
+            .min(deadline.saturating_duration_since(Instant::now()));
         sleep(sleep_for).await;
 
         let next = probe().await;

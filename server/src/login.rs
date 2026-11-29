@@ -36,11 +36,7 @@ fn gen_code() -> String {
 
 /// Mint and email a verification code. Rate-limited per email via a
 /// cooldown so a user (or attacker) cannot spam the relay into bulk-sending.
-pub async fn send_code(
-    db: &Db,
-    mail: &dyn MailSender,
-    email: &str,
-) -> Result<()> {
+pub async fn send_code(db: &Db, mail: &dyn MailSender, email: &str) -> Result<()> {
     let cooldown_ms = (ISSUE_COOLDOWN_SECS as i64) * 1000;
     if let Some((_, issued_at, _, _)) = db.login_code(email.to_string()).await? {
         if now_ms() - issued_at < cooldown_ms {
@@ -54,19 +50,14 @@ pub async fn send_code(
         "你的 Kodex 登录验证码是 {code}，{} 分钟内有效。如非本人操作请忽略。",
         CODE_TTL_SECS / 60
     );
-    mail.send(email, "Kodex 登录验证码", &body)
-        .await?;
+    mail.send(email, "Kodex 登录验证码", &body).await?;
     Ok(())
 }
 
 /// Validate the code and issue a session token. On success returns
 /// `(account_id, auth_token)`; the existing bind flow resolves the account
 /// via `account_by_token(auth_token)`.
-pub async fn verify_and_login(
-    db: &Db,
-    email: &str,
-    code: &str,
-) -> Result<(String, String)> {
+pub async fn verify_and_login(db: &Db, email: &str, code: &str) -> Result<(String, String)> {
     let record = db
         .login_code(email.to_string())
         .await?
@@ -236,9 +227,7 @@ mod tests {
     async fn minted_token_resolves_via_account_by_token() {
         let db = db();
         seed_code(&db, "u@e.com", "123456", now_ms()).await;
-        let (account_id, token) = verify_and_login(&db, "u@e.com", "123456")
-            .await
-            .unwrap();
+        let (account_id, token) = verify_and_login(&db, "u@e.com", "123456").await.unwrap();
         let resolved = db.account_by_token(token).await.unwrap();
         assert_eq!(resolved.as_deref(), Some(account_id.as_str()));
     }

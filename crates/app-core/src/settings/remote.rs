@@ -477,6 +477,7 @@ fn remote_agent_statuses(
                 selected: definition.id == selected_agent,
                 current_version: None,
                 latest_version: None,
+                error: None,
             }
         })
         .collect()

@@ -1,0 +1,44 @@
+{
+  "name": "bridge-resume-auth-error",
+  "description": "A resume auth error must not fall back to a new conversation.",
+  "steps": [
+    {
+      "name": "initialize",
+      "expect": {
+        "kind": "request",
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "kodex"}, "capabilities": {"experimentalApi": true}}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "result": {
+            "userAgent": "mock-codex-app-server/0.1.0",
+            "codexHome": "/tmp/mock-codex-home",
+            "platformFamily": "unix",
+            "platformOs": "linux"
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialized",
+      "expect": {"kind": "notification", "method": "initialized"},
+      "send": []
+    },
+    {
+      "name": "auth-resume-error",
+      "expect": {
+        "kind": "request",
+        "method": "thread/resume",
+        "params": {"threadId": "thr_auth", "excludeTurns": true}
+      },
+      "send": [
+        {
+          "id": "${request.id}",
+          "error": {"code": -32000, "message": "authentication required"}
+        }
+      ]
+    }
+  ]
+}

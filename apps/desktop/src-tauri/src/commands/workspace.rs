@@ -79,7 +79,6 @@ pub fn allow_legacy_playwright_asset_scope(app: &AppHandle) {
     allow_workspace_asset_scope(app, &root);
 }
 
-
 #[tauri::command]
 pub async fn workspace_open_remote_linux(
     app: AppHandle,
@@ -355,6 +354,10 @@ where
             remote_path: &request.remote_path,
             ssh_password: request.ssh_password.as_deref(),
             agent_cli: request.agent_cli,
+            prefer_app_server: app_core::settings::codex_app_server_enabled_for_agent(
+                request.agent_cli,
+            )
+            .unwrap_or(false),
         },
         runner,
         |event| progress(event),

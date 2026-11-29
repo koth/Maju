@@ -505,7 +505,10 @@ pub fn render_harness_patch(config: &HarnessPatchConfig) -> String {
     if let Some(default) = &config.default_model {
         out.push_str("- id: agent-default-model\n");
         out.push_str("  config:\n");
-        out.push_str(&format!("    provider: {}\n", yaml_quote(&default.provider)));
+        out.push_str(&format!(
+            "    provider: {}\n",
+            yaml_quote(&default.provider)
+        ));
         out.push_str(&format!("    model: {}\n", yaml_quote(&default.model)));
     }
     if let Some(preset) = &config.default_preset {
@@ -905,7 +908,9 @@ mod tests {
         let text = render_harness_patch(config);
         let doc: serde_yaml::Value = serde_yaml::from_str(&text)
             .unwrap_or_else(|e| panic!("rendered overlay is not valid YAML: {e}\n{text}"));
-        let entries = doc.as_sequence().expect("overlay must be a top-level array");
+        let entries = doc
+            .as_sequence()
+            .expect("overlay must be a top-level array");
         assert_eq!(entries.len(), 1, "exactly one patch entry");
         let entry = &entries[0];
         assert_eq!(
@@ -1011,14 +1016,17 @@ mod tests {
                 model: "k3".into(),
             })
             .with_default_preset(Some("code"));
-        let model_row = parsed_entry(&config, "agent-default-model")
-            .expect("agent-default-model row missing");
+        let model_row =
+            parsed_entry(&config, "agent-default-model").expect("agent-default-model row missing");
         let model_config = model_row.get("config").expect("row must carry config");
         assert_eq!(
             model_config.get("provider").and_then(|v| v.as_str()),
             Some("kimi_code")
         );
-        assert_eq!(model_config.get("model").and_then(|v| v.as_str()), Some("k3"));
+        assert_eq!(
+            model_config.get("model").and_then(|v| v.as_str()),
+            Some("k3")
+        );
 
         let preset_row = parsed_entry(&config, "agent-preset-registry")
             .expect("agent-preset-registry row missing");
@@ -1054,7 +1062,9 @@ mod tests {
         let text = render_harness_patch(&config);
         let doc: serde_yaml::Value = serde_yaml::from_str(&text)
             .unwrap_or_else(|e| panic!("rendered overlay is not valid YAML: {e}\n{text}"));
-        let entries = doc.as_sequence().expect("overlay must be a top-level array");
+        let entries = doc
+            .as_sequence()
+            .expect("overlay must be a top-level array");
         assert_eq!(entries.len(), 2, "title override + one insert block");
 
         // The insert block is what dsh's loader turns into mcp-client rows.
@@ -1109,7 +1119,10 @@ mod tests {
             tool_call_timeout_ms: 0,
         }]);
         let text = render_harness_patch(&config);
-        assert!(!text.contains("toolCallTimeoutMs"), "unset must keep dsh default:\n{text}");
+        assert!(
+            !text.contains("toolCallTimeoutMs"),
+            "unset must keep dsh default:\n{text}"
+        );
     }
 
     #[test]
@@ -1118,7 +1131,9 @@ mod tests {
         // be no second entry at all (the header merely documents the block).
         let text = render_harness_patch(&HarnessPatchConfig::default());
         let doc: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
-        let entries = doc.as_sequence().expect("overlay must be a top-level array");
+        let entries = doc
+            .as_sequence()
+            .expect("overlay must be a top-level array");
         assert_eq!(entries.len(), 1);
         assert!(entries[0].get("id").is_some());
         assert!(entries[0].get("insert").is_none());
@@ -1167,10 +1182,7 @@ mod tests {
     fn write_harness_patch_creates_parent_and_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("kodex.patch.yml");
-        let config = HarnessPatchConfig::with_title_route(Some((
-            "kimi_code".into(),
-            "k3".into(),
-        )));
+        let config = HarnessPatchConfig::with_title_route(Some(("kimi_code".into(), "k3".into())));
         write_harness_patch(&path, &config).unwrap();
         let first = std::fs::read_to_string(&path).unwrap();
         assert!(first.contains("maxOutputTokens: 8192"));
@@ -1199,11 +1211,15 @@ mod tests {
             .get("config")
             .expect("local provider config must be nested under config");
         assert_eq!(
-            plugin_config.get("maxOutputTokens").and_then(|value| value.as_u64()),
+            plugin_config
+                .get("maxOutputTokens")
+                .and_then(|value| value.as_u64()),
             Some(8192)
         );
         assert_eq!(
-            plugin_config.get("provider").and_then(|value| value.as_str()),
+            plugin_config
+                .get("provider")
+                .and_then(|value| value.as_str()),
             Some("kimi_code")
         );
         assert_eq!(

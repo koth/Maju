@@ -23,11 +23,11 @@
 //! The queue is persistent on the pool entry (bound to the session's MCP server
 //! at creation) and cleared at the start of each turn so captures from a prior
 //! turn don't leak in.
+use codebuddy_sdk::mcp::server::SdkMcpToolResult;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
-use codebuddy_sdk::mcp::server::SdkMcpToolResult;
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// One captured tool invocation awaiting an adapter release decision: the
 /// tool name, its arguments serialized as a JSON string (the shape OpenAI
@@ -192,7 +192,10 @@ mod tests {
         q.keep_release(sender).await;
         // The handler must NOT resolve: the kept sender is held, never sent.
         let outcome = timeout(Duration::from_millis(80), rx).await;
-        assert!(outcome.is_err(), "handler should stay pending after keep_release");
+        assert!(
+            outcome.is_err(),
+            "handler should stay pending after keep_release"
+        );
     }
 
     #[tokio::test]
@@ -234,11 +237,26 @@ mod tests {
     #[tokio::test]
     async fn next_capture_returns_in_arrival_order() {
         let q = PendingQueue::new();
-        let _ = q.push_capturing("a".to_string(), "{\"i\":1}".to_string()).await;
-        let _ = q.push_capturing("a".to_string(), "{\"i\":2}".to_string()).await;
-        let _ = q.push_capturing("b".to_string(), "{\"i\":3}".to_string()).await;
-        assert_eq!(q.next_capture(Duration::from_secs(1)).await.unwrap().1, "{\"i\":1}");
-        assert_eq!(q.next_capture(Duration::from_secs(1)).await.unwrap().1, "{\"i\":2}");
-        assert_eq!(q.next_capture(Duration::from_secs(1)).await.unwrap().1, "{\"i\":3}");
+        let _ = q
+            .push_capturing("a".to_string(), "{\"i\":1}".to_string())
+            .await;
+        let _ = q
+            .push_capturing("a".to_string(), "{\"i\":2}".to_string())
+            .await;
+        let _ = q
+            .push_capturing("b".to_string(), "{\"i\":3}".to_string())
+            .await;
+        assert_eq!(
+            q.next_capture(Duration::from_secs(1)).await.unwrap().1,
+            "{\"i\":1}"
+        );
+        assert_eq!(
+            q.next_capture(Duration::from_secs(1)).await.unwrap().1,
+            "{\"i\":2}"
+        );
+        assert_eq!(
+            q.next_capture(Duration::from_secs(1)).await.unwrap().1,
+            "{\"i\":3}"
+        );
     }
 }

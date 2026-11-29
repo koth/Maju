@@ -1,4 +1,4 @@
-use agent_client_protocol::schema::McpServer;
+use crate::mcp_spec::McpServerSpec;
 use serde::{Deserialize, Serialize};
 use workspace_model::{
     AgentPlanEntry, AvailableCommand, DiffHunk, MessageRole, PermissionInputRequest,
@@ -29,6 +29,24 @@ pub fn agent_edit_policy_for_command(_agent_command: &str) -> AgentEditPolicy {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CodexAppServerSessionConfig {
+    /// Resolved native `codex` executable. Kodex appends `app-server --stdio`.
+    pub binary_path: String,
+    /// Expected CLI package version, for example `0.146.0`.
+    pub expected_version: String,
+    /// Full OpenAI Codex source revision shared by the binary and protocol types.
+    pub expected_revision: String,
+    /// Whether this resume must replay the backend transcript into an empty
+    /// local fork row. Normal SQLite-backed restores leave this false.
+    #[serde(default)]
+    pub replay_history: bool,
+    /// Additional args appended after `app-server --stdio`. Empty in
+    /// production; test harnesses use this to select a scripted server.
+    #[serde(default)]
+    pub extra_args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionConfig {
     pub workspace_root: String,
     pub app_data_root: String,
@@ -49,7 +67,7 @@ pub struct SessionConfig {
     #[serde(default)]
     pub remote_ssh: Option<RemoteSshSessionConfig>,
     #[serde(default, skip_serializing, skip_deserializing)]
-    pub mcp_servers: Vec<McpServer>,
+    pub mcp_servers: Vec<McpServerSpec>,
     /// DeepSeek Harness host RPC endpoint (loopback URL). When set, the runtime
     /// delegates to the registered `HarnessBackend` (`dsh-bridge`) instead of
     /// spawning an ACP agent subprocess. Transient — never persisted in ACP logs.
@@ -60,6 +78,11 @@ pub struct SessionConfig {
     /// Transient — comes from the Kodex dsh default-mode setting.
     #[serde(default, skip_serializing, skip_deserializing)]
     pub agent_preset: Option<String>,
+    /// Direct official Codex app-server launch configuration. `Some` selects
+    /// the registered Codex backend instead of ACP; `None` preserves ACP.
+    /// Transient runtime configuration, never persisted in protocol logs.
+    #[serde(default, skip_serializing, skip_deserializing)]
+    pub codex_app_server: Option<CodexAppServerSessionConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -296,7 +296,11 @@ impl<F: ResourceFactory> SessionResourceRegistry<F> {
     /// clone the handle is also reported as `None`; that window is a single
     /// `Arc` clone, and holding the lock across `f` would make a read wait on
     /// unrelated work.
-    pub fn with_resource<R>(&self, session_id: &str, f: impl FnOnce(Option<&F::Resource>) -> R) -> R {
+    pub fn with_resource<R>(
+        &self,
+        session_id: &str,
+        f: impl FnOnce(Option<&F::Resource>) -> R,
+    ) -> R {
         let Some(entry) = self.entry_for(session_id) else {
             return f(None);
         };

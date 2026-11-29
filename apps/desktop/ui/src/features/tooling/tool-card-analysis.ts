@@ -1625,16 +1625,24 @@ export function diffPreviewFromRawInput(tool: ToolInvocation): ToolDiffPreview |
   try {
     const input = JSON.parse(tool.raw_input);
     const oldText = stringField(input, "old_string", "oldString", "before", "oldText", "old_str");
-    const newText = stringField(input, "new_string", "newString", "after", "newText", "new_str", "file_text");
+    const newText = stringField(input, "new_string", "newString", "after", "newText", "new_str");
     const path = stringField(input, "file_path", "filePath", "path") ?? tool.diff_paths[0] ?? tool.name;
-    // For `create` (file_text with no old text), show the entire new content as added.
-    if (oldText == null && newText != null) {
-      return {
-        path,
-        hunks: compactTextDiffToHunks("", newText),
-      };
+    // A `create` payload has whole-file content and no old text. A bare
+    // `new_string` without `old_string` is a replacement fragment whose base
+    // is unknown, so it must not be rendered as a whole-file addition.
+    if (oldText == null) {
+      const createText = stringField(
+        input,
+        "file_text",
+        "content",
+        "new_content",
+        "newContent",
+      );
+      return createText == null
+        ? null
+        : { path, hunks: compactTextDiffToHunks("", createText) };
     }
-    if (oldText == null || newText == null || oldText === newText) return null;
+    if (newText == null || oldText === newText) return null;
     if (looksLikeFragmentToWholeFile(oldText, newText)) return null;
     return {
       path,

@@ -33,8 +33,7 @@ async fn serve(stream: &mut tokio::net::TcpStream) -> Result<()> {
     // Read the request line (and discard the rest of the headers); we only
     // need enough to identify the method and path.
     let mut buf = [0u8; 1024];
-    let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf))
-        .await;
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf)).await;
     if read.is_err() {
         return Ok(()); // client stalled; drop the connection
     }
@@ -44,9 +43,7 @@ async fn serve(stream: &mut tokio::net::TcpStream) -> Result<()> {
         "ok"
     } else {
         stream
-            .write_all(
-                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            )
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await?;
         return Ok(());
     };

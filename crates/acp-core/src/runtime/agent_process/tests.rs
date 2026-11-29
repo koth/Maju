@@ -7,6 +7,7 @@ use super::streamable_http::{
     streamable_http_session_id_for_message,
 };
 use super::*;
+use futures::channel::mpsc as futures_mpsc;
 use std::path::Path;
 
 #[test]

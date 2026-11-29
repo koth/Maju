@@ -1,0 +1,60 @@
+{
+  "packageVersion": "0.146.0",
+  "tag": "rust-v0.146.0",
+  "commit": "e363b08c9175ac1cbe5893615dd2cb9ddf95043b",
+  "repository": "https://github.com/openai/codex",
+  "protocolPackage": "codex-app-server-protocol",
+  "cliPackage": "codex-cli",
+  "sandboxPackage": "codex-linux-sandbox",
+  "sandbox": {
+    "tag": "rust-v0.146.0",
+    "commit": "e363b08c9175ac1cbe5893615dd2cb9ddf95043b"
+  },
+  "requiredClientMethods": [
+    "initialize",
+    "thread/start",
+    "thread/resume",
+    "thread/fork",
+    "thread/read",
+    "thread/list",
+    "thread/turns/list",
+    "thread/items/list",
+    "thread/settings/update",
+    "thread/compact/start",
+    "thread/name/set",
+    "thread/backgroundTerminals/terminate",
+    "turn/start",
+    "turn/steer",
+    "turn/interrupt",
+    "model/list",
+    "review/start",
+    "account/read",
+    "account/logout"
+  ],
+  "requiredServerRequests": [
+    "item/commandExecution/requestApproval",
+    "item/fileChange/requestApproval",
+    "item/permissions/requestApproval",
+    "item/tool/requestUserInput",
+    "mcpServer/elicitation/request"
+  ],
+  "requiredNotifications": [
+    "thread/started",
+    "thread/name/updated",
+    "thread/tokenUsage/updated",
+    "turn/started",
+    "turn/completed",
+    "turn/diff/updated",
+    "turn/plan/updated",
+    "item/started",
+    "item/completed",
+    "item/agentMessage/delta",
+    "item/reasoning/summaryTextDelta",
+    "item/reasoning/textDelta",
+    "item/commandExecution/outputDelta",
+    "item/fileChange/patchUpdated",
+    "item/mcpToolCall/progress",
+    "serverRequest/resolved",
+    "error"
+  ]
+}

@@ -27,7 +27,7 @@ impl Message {
     pub fn content_blocks(&self) -> Option<&Vec<Value>> {
         self.rest
             .get("message")
- .and_then(|m| m.get("content"))
+            .and_then(|m| m.get("content"))
             .and_then(Value::as_array)
     }
     /// For `assistant` messages: the `message.stop_reason` string.

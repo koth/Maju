@@ -27,6 +27,7 @@ fn config_for(endpoint: String) -> SessionConfig {
         mcp_servers: Vec::new(),
         harness_endpoint: Some(endpoint),
         agent_preset: None,
+        codex_app_server: None,
     }
 }
 
@@ -461,7 +462,10 @@ async fn fork_session_command_cuts_at_nth_completed_turn() {
         .into_iter()
         .filter(|page| page.get("maxMessages").is_some())
         .collect();
-    assert!(!walk_pages.is_empty(), "the boundary walk must request history pages");
+    assert!(
+        !walk_pages.is_empty(),
+        "the boundary walk must request history pages"
+    );
     assert!(
         walk_pages
             .iter()

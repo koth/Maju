@@ -385,8 +385,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            catalog.tools[0].input_schema["properties"]["selector"]["type"],
-            "string",
+            catalog.tools[0].input_schema["properties"]["selector"]["type"], "string",
             "inputSchema did not bind: {:?}",
             catalog.tools[0].input_schema
         );

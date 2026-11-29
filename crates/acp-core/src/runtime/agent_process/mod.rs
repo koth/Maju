@@ -1,5 +1,7 @@
+use super::process::stdio::{StdioLineIo, spawn_stderr_collector, trim_line_ending};
 use super::process::{
-    agent_spawn_command, apply_process_cwd_and_pwd, hide_console_window, parse_env_assignment,
+    agent_spawn_command, apply_process_cwd_and_pwd, hide_console_window, managed_spawn_command,
+    parse_env_assignment,
 };
 use super::shutdown::{ShutdownCleanupHook, ShutdownSignal};
 use crate::codex_api_proxy::{
@@ -9,12 +11,11 @@ use crate::events::{RemoteSshReverseForward, SessionConfig};
 use crate::mapping::append_runtime_event_log;
 use agent_client_protocol::{Client, ConnectTo, Lines, Role};
 use anyhow::anyhow;
-use futures::channel::mpsc as futures_mpsc;
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -26,8 +27,7 @@ mod tests;
 
 pub(super) use process_lifecycle::kill_child_handle;
 use process_lifecycle::{
-    AgentChildGuard, configure_agent_process_group, monitor_hidden_agent_child, read_agent_stderr,
-    read_agent_stdout, trim_line_ending, write_agent_stdin,
+    AgentChildGuard, configure_agent_process_group, monitor_hidden_agent_child,
 };
 #[cfg(test)]
 pub(super) use remote_ssh::REMOTE_AGENT_READY_MARKER;
@@ -42,56 +42,6 @@ pub(super) use remote_ssh::{
     build_remote_streamable_agent_command,
 };
 use streamable_http::{STREAMABLE_HTTP_PATH, connect_streamable_http_endpoint};
-
-fn managed_agent_spawn_command(command_path: &Path, args: &[String]) -> std::process::Command {
-    #[cfg(windows)]
-    {
-        agent_spawn_command(command_path, args)
-    }
-
-    #[cfg(not(windows))]
-    {
-        parent_watchdog_agent_spawn_command(command_path, args, std::process::id())
-    }
-}
-
-#[cfg(not(windows))]
-fn parent_watchdog_agent_spawn_command(
-    command_path: &Path,
-    args: &[String],
-    parent_pid: u32,
-) -> std::process::Command {
-    const SCRIPT: &str = r#"
-parent_pid="$1"
-shift
-agent_pgrp="$$"
-(
-  trap '' TERM
-  while kill -0 "$parent_pid" 2>/dev/null; do
-    sleep 1
-  done
-  kill -TERM "-$agent_pgrp" 2>/dev/null || true
-  sleep 1
-  kill -KILL "-$agent_pgrp" 2>/dev/null || true
-) &
-watchdog_pid="$!"
-"$@"
-status="$?"
-kill -KILL "$watchdog_pid" 2>/dev/null || true
-wait "$watchdog_pid" 2>/dev/null || true
-exit "$status"
-"#;
-
-    let mut command = std::process::Command::new("/bin/sh");
-    command
-        .arg("-c")
-        .arg(SCRIPT)
-        .arg("kodex-agent-watchdog")
-        .arg(parent_pid.to_string())
-        .arg(command_path)
-        .args(args);
-    command
-}
 
 pub(super) struct HiddenAgentProcess {
     pub(super) command: PathBuf,
@@ -159,7 +109,7 @@ impl ConnectTo<Client> for HiddenAgentProcess {
         self,
         client: impl ConnectTo<<Client as Role>::Counterpart>,
     ) -> agent_client_protocol::Result<()> {
-        let mut command = managed_agent_spawn_command(&self.command, &self.args);
+        let mut command = managed_spawn_command(&self.command, &self.args);
         apply_process_cwd_and_pwd(&mut command, &self.current_dir);
         for (name, value) in &self.env {
             command.env(name, value);
@@ -205,32 +155,9 @@ impl ConnectTo<Client> for HiddenAgentProcess {
             agent_client_protocol::util::internal_error("failed to open agent stderr")
         })?;
 
-        let (stdout_tx, incoming_lines) = futures_mpsc::unbounded::<std::io::Result<String>>();
-        thread::spawn(move || read_agent_stdout(child_stdout, stdout_tx));
-
-        let (stderr_tx, stderr_rx) = std::sync::mpsc::channel::<String>();
-        thread::spawn(move || read_agent_stderr(child_stderr, stderr_tx));
-
-        let (stdin_tx, stdin_rx) = mpsc::channel::<String>();
-
-        // Some ACP agents shut down their ACP handler when
-        // stdin reaches EOF.  We must keep the stdin handle alive for the entire
-        // lifetime of the child process — not just until the write channel closes
-        // or connect_to returns.  Spawn a dedicated thread that holds the handle
-        // and only drops it when the child exits (detected via child_monitor).
-        let shared_stdin: Arc<Mutex<Option<std::process::ChildStdin>>> =
-            Arc::new(Mutex::new(Some(child_stdin)));
-        let keepalive_stdin = shared_stdin.clone();
-        // Use a channel so we can signal the keepalive thread to exit.
-        let (stdin_keepalive_tx, stdin_keepalive_rx) = mpsc::channel::<()>();
-        thread::spawn(move || {
-            // Block until signaled or the sender is dropped (process exit).
-            let _ = stdin_keepalive_rx.recv();
-            if let Ok(mut guard) = keepalive_stdin.lock() {
-                guard.take();
-            }
-        });
-        thread::spawn(move || write_agent_stdin(shared_stdin, stdin_rx));
+        let stderr_rx = spawn_stderr_collector(child_stderr);
+        let stdio = StdioLineIo::new(child_stdin, child_stdout);
+        let (stdin_writer, incoming_lines, stdin_keepalive) = stdio.split();
 
         let log_config = self.log_config.clone();
         let child_guard = AgentChildGuard::new(child, self.shutdown_signal.clone());
@@ -240,21 +167,16 @@ impl ConnectTo<Client> for HiddenAgentProcess {
             log_config.clone(),
             "stdio-agent",
         );
-        let outgoing_sink = futures::sink::unfold(stdin_tx, |tx, line: String| async move {
-            tx.send(line).map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "agent stdin closed")
-            })?;
-            Ok::<_, std::io::Error>(tx)
-        });
+        let outgoing_sink = stdin_writer.into_sink();
 
         let protocol = agent_client_protocol::ConnectTo::<Client>::connect_to(
             Lines::new(outgoing_sink, incoming_lines),
             client,
         );
 
-        // Hold stdin_keepalive_tx for the entire duration of the select! so the
-        // keepalive thread doesn't drop the stdin handle prematurely.
-        let _keepalive = stdin_keepalive_tx;
+        // Hold the keepalive guard for the entire select! so the writer thread
+        // does not drop the child stdin handle prematurely.
+        let _keepalive = stdin_keepalive;
         let _child_guard = child_guard;
 
         tokio::pin!(protocol);
@@ -486,7 +408,7 @@ impl ConnectTo<Client> for TcpAgentProcess {
         // Build the command, appending --port <port>
         let mut args = self.args.clone();
         args.extend(["--port".to_string(), self.port.to_string()]);
-        let mut command = managed_agent_spawn_command(&self.command, &args);
+        let mut command = managed_spawn_command(&self.command, &args);
         apply_process_cwd_and_pwd(&mut command, &self.current_dir);
         for (name, value) in &self.env {
             command.env(name, value);
@@ -531,8 +453,7 @@ impl ConnectTo<Client> for TcpAgentProcess {
             agent_client_protocol::util::internal_error("failed to open agent stderr")
         })?;
 
-        let (stderr_tx, stderr_rx) = std::sync::mpsc::channel::<String>();
-        thread::spawn(move || read_agent_stderr(child_stderr, stderr_tx));
+        let stderr_rx = spawn_stderr_collector(child_stderr);
 
         let log_config = self.log_config.clone();
         let child_guard = AgentChildGuard::new(child, self.shutdown_signal.clone());
@@ -787,8 +708,7 @@ impl ConnectTo<Client> for RemoteSshAgentProcess {
                 let forward_stderr = forward_child.stderr.take().ok_or_else(|| {
                     agent_client_protocol::util::internal_error("failed to open ssh forward stderr")
                 })?;
-                let (forward_stderr_tx, forward_stderr_rx) = std::sync::mpsc::channel::<String>();
-                thread::spawn(move || read_agent_stderr(forward_stderr, forward_stderr_tx));
+                let forward_stderr_rx = spawn_stderr_collector(forward_stderr);
                 let forward_guard =
                     AgentChildGuard::new(forward_child, self.shutdown_signal.clone());
                 let forward_monitor = monitor_hidden_agent_child(
@@ -926,8 +846,7 @@ impl RemoteSshAgentProcess {
             .stderr
             .take()
             .ok_or_else(|| anyhow!("failed to open ssh reverse forward stderr"))?;
-        let (stderr_tx, stderr_rx) = std::sync::mpsc::channel::<String>();
-        thread::spawn(move || read_agent_stderr(child_stderr, stderr_tx));
+        let stderr_rx = spawn_stderr_collector(child_stderr);
 
         thread::sleep(Duration::from_millis(250));
         if let Some(status) = child.try_wait()? {

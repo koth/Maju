@@ -1,4 +1,4 @@
-﻿use anyhow::{Context, bail};
+use anyhow::{Context, bail};
 use git2::{Repository, Status, StatusOptions};
 use similar::{ChangeTag, TextDiff};
 use std::path::Component;
@@ -267,7 +267,11 @@ impl GitService {
                 "{detail}\n提示：推送不会弹出密码框。请先在终端配置好 SSH key / credential helper。"
             );
         }
-        Ok(if stdout.is_empty() { "已推送到远程".into() } else { stdout })
+        Ok(if stdout.is_empty() {
+            "已推送到远程".into()
+        } else {
+            stdout
+        })
     }
 
     pub fn head_text(path: impl AsRef<Path>, file_path: &str) -> anyhow::Result<Option<String>> {
@@ -878,10 +882,12 @@ mod tests {
         GitService::stage_status_paths(dir.path(), &["newdir/".to_string()]).unwrap();
 
         let snapshot = GitService::open(dir.path()).unwrap();
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .any(|f| matches!(f.section, ChangeSection::Staged)));
+        assert!(
+            snapshot
+                .changed_files
+                .iter()
+                .any(|f| matches!(f.section, ChangeSection::Staged))
+        );
     }
 
     #[test]
@@ -917,11 +923,11 @@ mod tests {
         assert!(!staged.iter().any(|p| p.ends_with("ignored.log")));
         assert!(!staged.iter().any(|p| p.ends_with("other.rs")));
         // 目录外的变更仍然停留在未暂存区。
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .any(|f| matches!(f.section, ChangeSection::Unstaged)
-                && f.path.to_str().unwrap_or("").ends_with("other.rs")));
+        assert!(snapshot.changed_files.iter().any(|f| matches!(
+            f.section,
+            ChangeSection::Unstaged
+        )
+            && f.path.to_str().unwrap_or("").ends_with("other.rs")));
     }
 
     #[test]
@@ -934,10 +940,12 @@ mod tests {
         GitService::stage_status_paths(dir.path(), &["clean.rs".to_string()]).unwrap();
 
         let snapshot = GitService::open(dir.path()).unwrap();
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .all(|f| !matches!(f.section, ChangeSection::Staged)));
+        assert!(
+            snapshot
+                .changed_files
+                .iter()
+                .all(|f| !matches!(f.section, ChangeSection::Staged))
+        );
     }
 
     #[test]
@@ -953,10 +961,12 @@ mod tests {
         GitService::stage_status_paths(dir.path(), &["new.rs".to_string()]).unwrap();
 
         let snapshot = GitService::open(dir.path()).unwrap();
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .any(|f| matches!(f.section, ChangeSection::Staged)));
+        assert!(
+            snapshot
+                .changed_files
+                .iter()
+                .any(|f| matches!(f.section, ChangeSection::Staged))
+        );
     }
 
     #[test]
@@ -973,16 +983,18 @@ mod tests {
         let snapshot = GitService::open(dir.path()).unwrap();
         // 删除被暂存后，文件出现在已暂存区（change_type 为 Deleted），
         // 且不再出现在未暂存区。
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .any(|f| matches!(f.section, ChangeSection::Staged)
-                && f.path.to_str().unwrap_or("").ends_with("gone.rs")));
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .all(|f| !(matches!(f.section, ChangeSection::Unstaged)
-                && f.path.to_str().unwrap_or("").ends_with("gone.rs"))));
+        assert!(
+            snapshot
+                .changed_files
+                .iter()
+                .any(|f| matches!(f.section, ChangeSection::Staged)
+                    && f.path.to_str().unwrap_or("").ends_with("gone.rs"))
+        );
+        assert!(snapshot.changed_files.iter().all(|f| !(matches!(
+            f.section,
+            ChangeSection::Unstaged
+        )
+            && f.path.to_str().unwrap_or("").ends_with("gone.rs"))));
     }
 
     #[test]
@@ -1081,11 +1093,14 @@ mod tests {
 
         let base_oid = repo.head().unwrap().target().unwrap();
         repo.remote("origin", dir.path().to_str().unwrap()).unwrap();
-        repo.reference("refs/remotes/origin/master", base_oid, true, "set origin/master")
-            .unwrap();
-        let mut branch = repo
-            .find_branch("master", git2::BranchType::Local)
-            .unwrap();
+        repo.reference(
+            "refs/remotes/origin/master",
+            base_oid,
+            true,
+            "set origin/master",
+        )
+        .unwrap();
+        let mut branch = repo.find_branch("master", git2::BranchType::Local).unwrap();
         branch.set_upstream(Some("origin/master")).unwrap();
 
         commit_file(&repo, "local.txt", "local\n");
@@ -1307,10 +1322,12 @@ mod tests {
         GitService::unstage(dir.path(), &["src".to_string()]).unwrap();
 
         let snapshot = GitService::open(dir.path()).unwrap();
-        assert!(snapshot
-            .changed_files
-            .iter()
-            .all(|file| matches!(file.section, ChangeSection::Unstaged)));
+        assert!(
+            snapshot
+                .changed_files
+                .iter()
+                .all(|file| matches!(file.section, ChangeSection::Unstaged))
+        );
     }
 
     #[test]

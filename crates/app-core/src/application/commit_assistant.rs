@@ -3,6 +3,7 @@
 //! model are configured in the settings "Commit 助手" pane; the visible
 //! conversation is never touched.
 
+use super::launch::SessionLaunchSpec;
 use super::*;
 
 /// The generation prompt handed to the throwaway codex session. Kept as a
@@ -66,27 +67,30 @@ impl Application {
         let model_selection = self
             .commit_assistant_model_selection()
             .or_else(|| self.current_model_for_background_session());
-        let config = SessionConfig {
-            workspace_root: self.ui.workspace.root.display().to_string(),
-            app_data_root: self.app_paths.root().display().to_string(),
-            model: model_selection
-                .as_ref()
-                .map(|(value, _)| value.clone())
-                .unwrap_or_else(|| self.ui.session.model.clone()),
-            agent_command: agent_command.clone(),
+        let launch = SessionLaunchSpec {
             agent_env: crate::settings::agent_env_for_command(&agent_command, &self.app_paths),
-            resume_session_id: None,
-            log_id: make_log_id(),
             acp_port: self.acp_port,
-            remote_ssh: None,
-            mcp_servers: Vec::new(),
-            harness_endpoint: None,
-            agent_preset: None,
+            codex_app_server: crate::settings::codex_app_server_config_for_local_launch(
+                AgentCliId::CodexAcp,
+                &agent_command,
+                &self.app_paths,
+                false,
+            )
+            .map_err(|error| error.to_string())?,
+            ..SessionLaunchSpec::new(
+                self.ui.workspace.root.display().to_string(),
+                model_selection
+                    .as_ref()
+                    .map(|(value, _)| value.clone())
+                    .unwrap_or_else(|| self.ui.session.model.clone()),
+                agent_command.clone(),
+            )
         };
 
         progress("正在启动 AI 会话…");
-        let mut handle =
-            SessionHandle::start(config).map_err(|e| format!("无法启动 AI 会话：{e}"))?;
+        let mut handle = launch
+            .start(&self.app_paths)
+            .map_err(|e| format!("无法启动 AI 会话：{e}"))?;
         crate::startup_perf::mark("commit-gen/handle_started", "session handle created");
         push_background_model(&mut handle, model_selection);
         // Full access: 生成任务无权限 UI，plan/readonly 模式下任何触发
