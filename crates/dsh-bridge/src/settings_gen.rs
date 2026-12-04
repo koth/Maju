@@ -133,46 +133,71 @@ fn read_existing(path: &Path) -> anyhow::Result<Value> {
     Ok(yaml)
 }
 
-/// Build the `llm-pi-ai` section value from the provider routes.
-fn build_llm_section(providers: &[DshProviderRoute]) -> Value {
-    let mut routes = serde_json::Map::new();
+/// Wire-shaped `llm-pi-ai` section. Serialized directly from typed fields so
+/// integers stay integers: the workspace enables serde_json's
+/// `arbitrary_precision`, and any integer that goes through `Value` on its way
+/// to YAML is written as `{ "$serde_json::private::Number": "…" }`, which dsh's
+/// schema rejects — silently dropping the whole provider section on import.
+#[derive(Serialize)]
+struct LlmSection<'a> {
+    #[serde(rename = "llm-pi-ai")]
+    llm_pi_ai: LlmProviders<'a>,
+}
+
+#[derive(Serialize)]
+struct LlmProviders<'a> {
+    providers: std::collections::BTreeMap<&'a str, LlmProvider<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LlmProvider<'a> {
+    api: &'a str,
+    api_key_env: &'a str,
+    #[serde(rename = "baseURL")]
+    base_url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<&'a str>,
+    models: Vec<LlmModel<'a>>,
+}
+
+#[derive(Serialize)]
+struct LlmModel<'a> {
+    id: &'a str,
+    name: &'a str,
+    #[serde(rename = "contextWindow")]
+    context_window: i64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    input: Vec<&'a str>,
+}
+
+/// Build the `llm-pi-ai` section from the provider routes.
+fn build_llm_section(providers: &[DshProviderRoute]) -> LlmSection<'_> {
+    let mut routes = std::collections::BTreeMap::new();
     for route in providers {
-        let mut entry = serde_json::Map::new();
-        entry.insert("apiKeyEnv".into(), Value::String(route.api_key_env.clone()));
-        entry.insert("api".into(), Value::String(route.api.clone()));
-        entry.insert("baseURL".into(), Value::String(route.base_url.clone()));
-        if let Some(name) = &route.display_name {
-            entry.insert("displayName".into(), Value::String(name.clone()));
-        }
-        let mut models = Vec::with_capacity(route.models.len());
-        for model in &route.models {
-            let mut m = serde_json::Map::new();
-            m.insert("id".into(), Value::String(model.id.clone()));
-            m.insert("name".into(), Value::String(model.name.clone()));
-            m.insert(
-                "contextWindow".into(),
-                Value::Number(model.context_window.into()),
-            );
-            if !model.input.is_empty() {
-                m.insert(
-                    "input".into(),
-                    Value::Array(
-                        model
-                            .input
-                            .iter()
-                            .map(|modality| Value::String(modality.clone()))
-                            .collect(),
-                    ),
-                );
-            }
-            models.push(Value::Object(m));
-        }
-        entry.insert("models".into(), Value::Array(models));
-        routes.insert(route.id.clone(), Value::Object(entry));
+        routes.insert(
+            route.id.as_str(),
+            LlmProvider {
+                api: &route.api,
+                api_key_env: &route.api_key_env,
+                base_url: &route.base_url,
+                display_name: route.display_name.as_deref(),
+                models: route
+                    .models
+                    .iter()
+                    .map(|model| LlmModel {
+                        id: &model.id,
+                        name: &model.name,
+                        context_window: model.context_window,
+                        input: model.input.iter().map(String::as_str).collect(),
+                    })
+                    .collect(),
+            },
+        );
     }
-    let mut llm = serde_json::Map::new();
-    llm.insert("providers".into(), Value::Object(routes));
-    Value::Object(llm)
+    LlmSection {
+        llm_pi_ai: LlmProviders { providers: routes },
+    }
 }
 
 /// Build the `web-search-deepseek` section value.
@@ -210,7 +235,9 @@ pub fn write_settings(path: &Path, config: &DshSettingsConfig) -> anyhow::Result
     let obj = doc
         .as_object_mut()
         .ok_or_else(|| anyhow!("dsh settings.yaml root is not a mapping"))?;
-    obj.insert("llm-pi-ai".into(), build_llm_section(&config.providers));
+    // Filled in below from the typed section; removing it here keeps a stale
+    // `Value`-shaped copy from surviving when the section is rebuilt.
+    obj.remove("llm-pi-ai");
     // dsh ≥ 0.1.7 reads the default model and the default preset from cordis
     // plugin config (the `agent-default-model` / `agent-preset-registry` rows
     // of the patch overlay), not from these settings sections. Drop the
@@ -237,7 +264,16 @@ pub fn write_settings(path: &Path, config: &DshSettingsConfig) -> anyhow::Result
         obj.remove("llm-deepseek");
     }
 
-    let yaml = serde_yaml::to_string(&doc).context("failed to serialize dsh settings.yaml")?;
+    let rest = serde_yaml::to_string(&doc).context("failed to serialize dsh settings.yaml")?;
+    // Prepend the typed section so its integers never pass through
+    // `serde_json::Value` (see `LlmSection`).
+    let llm = serde_yaml::to_string(&build_llm_section(&config.providers))
+        .context("failed to serialize dsh llm-pi-ai section")?;
+    let yaml = if rest.trim() == "{}" {
+        llm
+    } else {
+        format!("{llm}{rest}")
+    };
     std::fs::write(path, yaml)
         .with_context(|| format!("failed to write dsh settings {}", path.display()))?;
     Ok(())
@@ -687,6 +723,29 @@ mod tests {
         assert!(!text.contains("agent-default-model:"));
         assert!(!text.contains("web-search-deepseek:"));
         assert!(!text.contains("llm-deepseek:"));
+    }
+
+    /// Regression: the workspace enables serde_json's `arbitrary_precision`,
+    /// so an integer routed through `serde_json::Value` serializes to
+    /// `{ "$serde_json::private::Number": "…" }`. dsh's schema rejects that,
+    /// silently dropping every provider on import and emptying the model list.
+    #[test]
+    fn context_window_is_written_as_a_plain_integer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.yaml");
+        let cfg = DshSettingsConfig {
+            providers: vec![sample_route()],
+            ..Default::default()
+        };
+        write_settings(&path, &cfg).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("serde_json::private"), "{text}");
+        assert!(text.contains("contextWindow: 1000000"), "{text}");
+
+        // Round-trip it the way dsh's importer parses the file.
+        let parsed: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        let scalar = &parsed["llm-pi-ai"]["providers"]["deepseek"]["models"][0]["contextWindow"];
+        assert_eq!(scalar.as_i64(), Some(1_000_000), "{text}");
     }
 
     #[test]
