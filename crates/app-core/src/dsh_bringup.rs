@@ -78,10 +78,6 @@ pub struct DshBringup {
 
 struct ManagedHost {
     endpoint: String,
-    /// Exact settings.yaml content this process booted with. When the BYOK
-    /// catalog changes, the running harness has a stale model list and the
-    /// next ensure restarts it instead of reusing the endpoint.
-    settings_fingerprint: String,
     host: Arc<HarnessHost>,
     /// Kodex-local MCP servers mounted on this host. Field is never read: it
     /// exists so the servers stop when the `dsh web` process they serve is
@@ -155,33 +151,15 @@ impl DshBringup {
     /// endpoint. Subsequent calls reuse the cached endpoint as long as the host
     /// is still alive (and keep the MCP servers it was brought up with).
     pub fn ensure_harness_endpoint(&self, paths: &AppPaths) -> Result<String, String> {
-        // Rewrite settings.yaml from the live BYOK catalog on every ensure.
-        // dsh only reads it at boot (its legacy importer renames the file on
-        // the first run), so a changed content means the running harness has a
-        // stale model list and must be restarted.
-        ensure_dsh_proxy_routing(paths);
-        let config = build_dsh_settings_config(paths).map_err(|e| e.to_string())?;
-        write_settings(&paths.dsh_settings_path(), &config)
-            .map_err(|e| format!("failed to write dsh settings.yaml: {e}"))?;
-        let settings_fingerprint = std::fs::read_to_string(paths.dsh_settings_path())
-            .map_err(|e| format!("failed to read dsh settings.yaml: {e}"))?;
-
-        let reuse = self
+        if let Some(managed) = self
             .managed
             .lock()
             .map_err(|_| "dsh bringup lock poisoned")?
             .as_ref()
-            .filter(|managed| {
-                managed.settings_fingerprint == settings_fingerprint
-                    && self.registry.host_alive(&managed.endpoint)
-            })
-            .map(|managed| managed.endpoint.clone());
-        if let Some(endpoint) = reuse {
-            return Ok(endpoint);
+            && self.registry.host_alive(&managed.endpoint)
+        {
+            return Ok(managed.endpoint.clone());
         }
-        // Settings changed (new BYOK model/key) or the host died: tear the
-        // stale harness down and fall through to a fresh spawn.
-        self.shutdown();
 
         // 0. Start Kodex's local MCP servers and collect the rows that mount
         //    them on the harness. They must be listening before the spawn —
@@ -190,8 +168,14 @@ impl DshBringup {
         //    degrades to "fewer tools", never to a failed bring-up.
         let exposed_mcp = crate::application::sessions::harness_exposed_mcp(paths);
 
-        // 1. `settings.yaml` was already written above from the live BYOK
-        //    catalog, and the proxy routing refreshed with it.
+        // 1. Write ~/.kodex/dsh/settings.yaml from the BYOK provider catalog.
+        //    First ensure the local codex_api_proxy is running and knows every
+        //    configured source provider, so the harness's chat/completions
+        //    traffic (routed through the proxy) can reach each upstream.
+        ensure_dsh_proxy_routing(paths);
+        let config = build_dsh_settings_config(paths).map_err(|e| e.to_string())?;
+        write_settings(&paths.dsh_settings_path(), &config)
+            .map_err(|e| format!("failed to write dsh settings.yaml: {e}"))?;
 
         // 1.05 Write the Kodex-owned cordis patch overlay. `settings.yaml` only
         //      carries the provider-route sections; bundle-row plugin config
@@ -257,8 +241,6 @@ impl DshBringup {
             .lock()
             .map_err(|_| "dsh bringup lock poisoned")? = Some(ManagedHost {
             endpoint: endpoint.clone(),
-            settings_fingerprint: std::fs::read_to_string(paths.dsh_settings_path())
-                .unwrap_or_default(),
             host,
             _exposed_mcp: exposed_mcp,
         });
