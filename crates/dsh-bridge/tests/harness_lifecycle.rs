@@ -76,7 +76,7 @@ async fn lifecycle_hydrate_and_set_model() {
     assert!(
         calls
             .iter()
-            .any(|(method, _)| method == "session/modelCatalog"),
+            .any(|(method, _)| method == "models/catalog"),
         "Typert modelCatalog must be called: {calls:?}"
     );
     assert!(

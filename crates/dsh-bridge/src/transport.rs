@@ -74,6 +74,10 @@ pub struct HttpClient {
     /// envelope and corrected by a one-shot retry (`false` = `Envelope`,
     /// i.e. dsh ≥ 0.1.5).
     legacy_answer_protocol: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Model catalog endpoint the host last answered: `false` =
+    /// `models/catalog` (dsh ≥ 0.3), `true` = `session/modelCatalog`
+    /// (dsh ≤ 0.2).
+    legacy_model_catalog: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for HttpClient {
@@ -119,6 +123,7 @@ impl HttpClient {
                 false,
             )),
             legacy_answer_protocol: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            legacy_model_catalog: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
     }
 
@@ -479,12 +484,55 @@ impl HttpClient {
     pub async fn session_models(
         &self,
         rpc_id: RpcId,
-        _payload: &SessionModelsPayload,
+        payload: &SessionModelsPayload,
     ) -> anyhow::Result<Value> {
         // The models catalog is held as opaque JSON (groups/failures shape is
         // rich and not consumed by the bridge in v1 beyond the current selection).
-        self.call::<SessionModelsPayload, Value>("session.models", rpc_id, _payload)
-            .await
+        //
+        // dsh 0.3 moved the catalog from the session controller
+        // (`session/modelCatalog`) to the settings controller
+        // (`models/catalog`) with the same result shape. Try the current
+        // endpoint first and fall back for older hosts, remembering which one
+        // answered.
+        let (first, second) = if self.legacy_model_catalog() {
+            ("session.models", "models.catalog")
+        } else {
+            ("models.catalog", "session.models")
+        };
+        match self.call::<SessionModelsPayload, Value>(first, rpc_id, payload).await {
+            Ok(value) => Ok(value),
+            Err(first_err) => {
+                match self
+                    .call::<SessionModelsPayload, Value>(
+                        second,
+                        uuid::Uuid::new_v4().to_string(),
+                        payload,
+                    )
+                    .await
+                {
+                    Ok(value) => {
+                        tracing::info!(
+                            target: "dsh-bridge::transport",
+                            endpoint = second,
+                            "model catalog served by the fallback endpoint",
+                        );
+                        self.set_legacy_model_catalog(second == "session.models");
+                        Ok(value)
+                    }
+                    Err(_) => Err(first_err),
+                }
+            }
+        }
+    }
+
+    fn legacy_model_catalog(&self) -> bool {
+        self.legacy_model_catalog
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn set_legacy_model_catalog(&self, legacy: bool) {
+        self.legacy_model_catalog
+            .store(legacy, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub async fn session_select_model(
@@ -802,6 +850,7 @@ fn remote_endpoint(method: &str) -> anyhow::Result<&'static str> {
         "session.cancel" => Ok("session/cancel"),
         "session.history" => Ok("session/page"),
         "session.models" => Ok("session/modelCatalog"),
+        "models.catalog" => Ok("models/catalog"),
         "session.selectModel" => Ok("session/selectModel"),
         "session.list" => Ok("session/list"),
         "agentPreset.list" => Ok("agentPresets/list"),
@@ -824,7 +873,7 @@ fn remote_endpoint(method: &str) -> anyhow::Result<&'static str> {
 /// |---|---|---|
 /// | `session/create` `session/fork` `session/page` `session/prompt` `session/cancel` `session/selectModel` | `request` | `{ "request": … }` |
 /// | `session/list` | `_request` | `{ "_request": … }` |
-/// | `session/modelCatalog` `agentPresets/list` | *(none)* | `{}` |
+/// | `models/catalog` (≤ 0.2: `session/modelCatalog`) `agentPresets/list` | *(none)* | `{}` |
 /// | `commands/execute` `agentPresets/select` | bare wire fields (`agentId`, `line`, …) | the payload itself |
 ///
 /// Source of truth: the `TYPERT_REMOTE.descriptors` tables the installed
@@ -848,7 +897,9 @@ fn remote_payload(endpoint: &str, payload: Value) -> Value {
         // No-argument methods must send an empty `args` object — dsh's
         // `assertExactArguments` rejects `{ args: { args: null } }` with
         // `gateway/arguments-invalid` ("unexpected args").
-        "session/modelCatalog" | "agentPresets/list" => serde_json::json!({ "args": {} }),
+        "session/modelCatalog" | "models/catalog" | "agentPresets/list" => {
+            serde_json::json!({ "args": {} })
+        }
         // `commands/execute` and `agentPresets/select` declare their wire
         // fields directly, so their payload structs are already keyed by wire
         // name (`CommandsExecutePayload`, `AgentPresetSelectPayload`).

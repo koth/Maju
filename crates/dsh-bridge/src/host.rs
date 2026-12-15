@@ -839,19 +839,22 @@ impl HarnessHost {
                 session_id,
                 key,
                 value,
+                changes,
             } => {
-                self.dispatch_mux_frame(
-                    MuxFrame::SessionProjection {
-                        session_id,
-                        key,
-                        value,
-                        // The control stream's per-frame `seq` is a projection
-                        // watermark, not a journal cursor; nothing in the
-                        // mapping layer reads it.
-                        seq: 0,
-                    },
-                    String::new(),
-                );
+                for (key, value) in crate::frame::projection_changes(key, value, changes) {
+                    self.dispatch_mux_frame(
+                        MuxFrame::SessionProjection {
+                            session_id: session_id.clone(),
+                            key,
+                            value,
+                            // The control stream's per-frame `seq` is a projection
+                            // watermark, not a journal cursor; nothing in the
+                            // mapping layer reads it.
+                            seq: 0,
+                        },
+                        String::new(),
+                    );
+                }
             }
             ControlFrame::Baseline { value } => {
                 // Background jobs at the cut (`Record<SessionId, SessionJob[]>`).

@@ -1589,6 +1589,7 @@ async fn session_resume_does_not_send_agent_preset() {
         harness_endpoint: Some(mock.endpoint()),
         // A stale preset (e.g. the current global default) must be dropped.
         agent_preset: Some("standard".into()),
+        codex_app_server: None,
     };
     let wr = registry.clone();
     let worker = std::thread::spawn(move || {

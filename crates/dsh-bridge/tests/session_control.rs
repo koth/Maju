@@ -194,6 +194,45 @@ async fn session_control_delivers_context_pressure_updates() {
     );
 }
 
+/// dsh 0.3 batches every key one event published into a single
+/// `projection` frame (`changes: [{ key, val }]`) and flattened `tokenUsage`.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_control_batched_projection_frames_reach_the_session() {
+    let mut c = default_config();
+    c.control = control_script(vec![json!({
+        "type": "projection",
+        "sessionId": "s-1",
+        "seq": 7,
+        "changes": [
+            {
+                "key": "contextPressure",
+                "val": { "pressureTokens": 1000, "projectedTokens": 31000, "contextWindow": 200000 }
+            },
+            {
+                "key": "tokenUsage",
+                "val": {
+                    "uncachedInputTokens": 2000,
+                    "outputTokens": 345,
+                    "cacheReadTokens": 0,
+                    "cacheWriteTokens": 0
+                }
+            }
+        ]
+    })]);
+    let mock = MockHarness::start(c).await;
+
+    let events = run_session_until_usage(&mock, 1);
+    assert!(
+        context_used(&events).contains(&Some(31000)),
+        "a batched contextPressure change must reach the session: {events:?}"
+    );
+    assert_eq!(
+        session_total(&events),
+        Some(2345),
+        "a batched tokenUsage change must reach the session too"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_control_ignores_unknown_frames() {
     // An additive control-frame kind must not break the stream (the bridge's

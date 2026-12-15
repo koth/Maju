@@ -739,7 +739,7 @@ async fn handle_connection(
                     .unwrap_or(Value::Null);
                 state.lock().unwrap().forks.push(payload);
             }
-            if method_name == "session/modelCatalog" {
+            if method_name == "session/modelCatalog" || method_name == "models/catalog" {
                 // Sent by `run_harness_session` only after the session sink is
                 // registered — used as the frame-hold barrier.
                 state.lock().unwrap().models_served = true;
@@ -920,7 +920,7 @@ async fn handle_connection(
                     }
                     response
                 }
-                "session/modelCatalog" => serde_json::json!({
+                "session/modelCatalog" | "models/catalog" => serde_json::json!({
                     "default": { "provider": "deepseek", "model": "deepseek-v4-pro" },
                     "routableProviders": ["deepseek"],
                     "groups": [
