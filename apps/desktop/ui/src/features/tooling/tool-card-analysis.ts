@@ -714,6 +714,7 @@ export function isExplicitEditToolInvocation(tool: ToolInvocation): boolean {
 export function rawInputHasEditPayload(tool: ToolInvocation): boolean {
   if (!tool.raw_input) return false;
   if (rawInputHasReadOnlyParsedCommand(tool)) return false;
+  if (applyPatchTextFromRawInput(tool.raw_input)) return true;
   const input = parseJsonValue(tool.raw_input);
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     const path = rawInputFilePath(tool);
@@ -866,6 +867,7 @@ export function getTrackedDiffPaths(tool: ToolInvocation, commandEditPaths: stri
     ...commandEditPaths,
     ...tool.diff_paths,
     ...diffPreviewsFromRawOutput(tool.raw_output).map((preview) => preview.path),
+    ...diffPreviewsFromApplyPatchRawInput(tool.raw_input).map((preview) => preview.path),
     ...(rawInputFilePath(tool) ? [rawInputFilePath(tool)!] : []),
     ...(pathFromToolLogs(tool) ? [pathFromToolLogs(tool)!] : []),
   ]);
@@ -885,9 +887,41 @@ export function getTrackedDiffPreviews(tool: ToolInvocation, commandEditPaths: s
     return matched;
   }
   if (previews.length > 0) return previews;
+  const patchPreviews = diffPreviewsFromApplyPatchRawInput(tool.raw_input);
+  if (patchPreviews.length > 0) return patchPreviews;
   const inputPreview = diffPreviewFromRawInput(tool);
   if (inputPreview) return [inputPreview];
   return diffPreviewsFromRawOutput(tool.raw_output);
+}
+
+/**
+ * Patch-style edit tools (DSH / Codex `apply_patch`) send the whole patch as a
+ * string argument (`{"input": "*** Begin Patch …"}`) instead of a shell
+ * command, so the command-based parser never sees it.
+ */
+export function applyPatchTextFromRawInput(rawInput: string | null | undefined): string | null {
+  if (!rawInput || !rawInput.includes("*** Begin Patch")) return null;
+  const input = parseJsonValue(rawInput);
+  const candidates: unknown[] = [];
+  if (typeof input === "string") candidates.push(input);
+  else if (input && typeof input === "object" && !Array.isArray(input)) {
+    const record = input as Record<string, unknown>;
+    candidates.push(record.input, record.patch, record.diff, record.content);
+  } else candidates.push(rawInput);
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const start = candidate.indexOf("*** Begin Patch");
+    if (start < 0) continue;
+    const endMarker = "*** End Patch";
+    const end = candidate.indexOf(endMarker, start);
+    return end < 0 ? candidate.slice(start) : candidate.slice(start, end + endMarker.length);
+  }
+  return null;
+}
+
+export function diffPreviewsFromApplyPatchRawInput(rawInput: string | null | undefined): ToolDiffPreview[] {
+  const patch = applyPatchTextFromRawInput(rawInput);
+  return patch ? diffPreviewsFromApplyPatchText(patch) : [];
 }
 
 export function getCommandMutationDiffPaths(tool: ToolInvocation, command: string | null): string[] {

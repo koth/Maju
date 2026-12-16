@@ -33,9 +33,12 @@ fn control_script(frames: Vec<serde_json::Value>) -> Vec<MuxScript> {
 }
 
 /// Drive one harness session against the mock so a sink is registered, then
-/// collect the events it received (stopping once `expected_updates` context
-/// snapshots have arrived).
-fn run_session_until_usage(mock: &MockHarness, expected_updates: usize) -> Vec<ClientEvent> {
+/// collect events until all expected usage projections have arrived. A single
+/// batched frame can deliver the context snapshot and session total separately.
+fn run_session_until_usage(
+    mock: &MockHarness,
+    complete: impl Fn(&[ClientEvent]) -> bool,
+) -> Vec<ClientEvent> {
     let registry = Arc::new(dsh_bridge::HarnessHostRegistry::new());
     let (tx, rx) = mpsc::channel::<ClientEvent>();
     let (_command_tx, command_rx) = mpsc::channel();
@@ -66,16 +69,10 @@ fn run_session_until_usage(mock: &MockHarness, expected_updates: usize) -> Vec<C
     });
 
     let mut events = Vec::new();
-    let mut updates = 0usize;
     let start = std::time::Instant::now();
-    while start.elapsed() < Duration::from_secs(5) && updates < expected_updates {
+    while start.elapsed() < Duration::from_secs(5) && !complete(&events) {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(event) => {
-                if is_context_snapshot(&event) {
-                    updates += 1;
-                }
-                events.push(event);
-            }
+            Ok(event) => events.push(event),
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -175,7 +172,9 @@ async fn session_control_delivers_context_pressure_updates() {
     ]);
     let mock = MockHarness::start(c).await;
 
-    let events = run_session_until_usage(&mock, 3);
+    let events = run_session_until_usage(&mock, |events| {
+        context_used(events).len() >= 3 && session_total(events).is_some()
+    });
 
     let used = context_used(&events);
     assert!(
@@ -191,6 +190,47 @@ async fn session_control_delivers_context_pressure_updates() {
         session_total(&events),
         Some(1234),
         "the durable tokenUsage projection must reach the session too"
+    );
+}
+
+/// dsh 0.3 batches every key one event published into a single
+/// `projection` frame (`changes: [{ key, val }]`) and flattened `tokenUsage`.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_control_batched_projection_frames_reach_the_session() {
+    let mut c = default_config();
+    c.control = control_script(vec![json!({
+        "type": "projection",
+        "sessionId": "s-1",
+        "seq": 7,
+        "changes": [
+            {
+                "key": "contextPressure",
+                "val": { "pressureTokens": 1000, "projectedTokens": 31000, "contextWindow": 200000 }
+            },
+            {
+                "key": "tokenUsage",
+                "val": {
+                    "uncachedInputTokens": 2000,
+                    "outputTokens": 345,
+                    "cacheReadTokens": 0,
+                    "cacheWriteTokens": 0
+                }
+            }
+        ]
+    })]);
+    let mock = MockHarness::start(c).await;
+
+    let events = run_session_until_usage(&mock, |events| {
+        events.iter().any(is_context_snapshot) && session_total(events).is_some()
+    });
+    assert!(
+        context_used(&events).contains(&Some(31000)),
+        "a batched contextPressure change must reach the session: {events:?}"
+    );
+    assert_eq!(
+        session_total(&events),
+        Some(2345),
+        "a batched tokenUsage change must reach the session too"
     );
 }
 
@@ -211,7 +251,7 @@ async fn session_control_ignores_unknown_frames() {
     ]);
     let mock = MockHarness::start(c).await;
 
-    let events = run_session_until_usage(&mock, 1);
+    let events = run_session_until_usage(&mock, |events| events.iter().any(is_context_snapshot));
     assert!(
         context_used(&events).contains(&Some(9000)),
         "the projection after an unknown frame must still be delivered: {events:?}"

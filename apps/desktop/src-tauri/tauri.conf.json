@@ -35,6 +35,7 @@
           "$HOME/.kodex/attachments/**",
           "$HOME/.kodex/dsh/attachments/**",
           "$HOME/.kodex/generated-images/**",
+          "$HOME/.kodex/chats/**",
           "$HOME/.kodex/companion/**",
           "$HOME/.vrm/**",
           "**/*.vrm",

@@ -313,13 +313,21 @@ pub enum ControlFrame {
     /// Opening snapshot: every session's queues, jobs, and projection values.
     #[serde(rename = "baseline")]
     Baseline { value: Value },
-    /// One advanced projection value for one session.
+    /// Advanced projection values for one session.
+    ///
+    /// dsh ≤ 0.2 sent one `{ key, value }` per frame; dsh 0.3 batches every
+    /// key the driving event published into `changes: [{ key, val }]`. Both
+    /// shapes are accepted; [`projection_changes`] flattens them.
     #[serde(rename = "projection")]
     Projection {
         #[serde(rename = "sessionId")]
         session_id: SessionId,
-        key: String,
-        value: Value,
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        value: Option<Value>,
+        #[serde(default)]
+        changes: Vec<ProjectionChange>,
     },
     #[serde(rename = "queue")]
     Queue {
@@ -337,6 +345,29 @@ pub enum ControlFrame {
     },
     #[serde(other)]
     Other,
+}
+
+/// One `{ key, val }` entry of a dsh 0.3 batched `projection` control frame.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProjectionChange {
+    pub key: String,
+    #[serde(default)]
+    pub val: Value,
+}
+
+/// Flatten a `projection` frame's single-key (≤ 0.2) and batched (0.3)
+/// forms into `(key, value)` pairs, in wire order.
+pub fn projection_changes(
+    key: Option<String>,
+    value: Option<Value>,
+    changes: Vec<ProjectionChange>,
+) -> Vec<(String, Value)> {
+    let mut out = Vec::with_capacity(changes.len() + 1);
+    if let Some(key) = key {
+        out.push((key, value.unwrap_or(Value::Null)));
+    }
+    out.extend(changes.into_iter().map(|change| (change.key, change.val)));
+    out
 }
 
 /// `HostFrame` union — the payload slot of an `events.host` `ServerRequest`.
@@ -754,15 +785,49 @@ mod tests {
             "seq": 42
         });
         let frame: ControlFrame = serde_json::from_value(raw).unwrap();
-        match &frame {
+        match frame {
             ControlFrame::Projection {
                 session_id,
                 key,
                 value,
+                changes,
             } => {
                 assert_eq!(session_id, "s-1");
-                assert_eq!(key, "contextPressure");
-                assert_eq!(value["projectedTokens"], 9000);
+                let pairs = projection_changes(key, value, changes);
+                assert_eq!(pairs.len(), 1);
+                assert_eq!(pairs[0].0, "contextPressure");
+                assert_eq!(pairs[0].1["projectedTokens"], 9000);
+            }
+            other => panic!("wrong variant: {other:?}"),
+        }
+    }
+
+    /// dsh 0.3 batches every key one event published into `changes`.
+    #[test]
+    fn control_frame_batched_projection_parse() {
+        let raw = serde_json::json!({
+            "type": "projection",
+            "sessionId": "s-1",
+            "seq": 42,
+            "changes": [
+                { "key": "contextPressure", "val": { "projectedTokens": 9000 } },
+                { "key": "tokenUsage", "val": { "outputTokens": 7 } }
+            ]
+        });
+        let frame: ControlFrame = serde_json::from_value(raw).unwrap();
+        match frame {
+            ControlFrame::Projection {
+                session_id,
+                key,
+                value,
+                changes,
+            } => {
+                assert_eq!(session_id, "s-1");
+                let pairs = projection_changes(key, value, changes);
+                let keys: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+                assert_eq!(keys, ["contextPressure", "tokenUsage"]);
+                assert_eq!(pairs[0].1["projectedTokens"], 9000);
+                assert_eq!(pairs[1].1["outputTokens"], 7);
             }
             other => panic!("wrong variant: {other:?}"),
         }

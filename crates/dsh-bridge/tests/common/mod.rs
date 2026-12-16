@@ -347,7 +347,7 @@ impl MockHarness {
         }
     }
 
-    /// Replace the catalog returned by subsequent `session/modelCatalog` calls.
+    /// Replace the catalog returned by both current and legacy catalog endpoints.
     pub fn set_model_catalog(&self, catalog: Value) {
         self.config.lock().unwrap().model_catalog = Some(catalog);
     }
@@ -753,7 +753,7 @@ async fn handle_connection(
                     .unwrap_or(Value::Null);
                 state.lock().unwrap().forks.push(payload);
             }
-            if method_name == "session/modelCatalog" {
+            if method_name == "session/modelCatalog" || method_name == "models/catalog" {
                 // Sent by `run_harness_session` only after the session sink is
                 // registered — used as the frame-hold barrier.
                 state.lock().unwrap().models_served = true;
@@ -949,7 +949,7 @@ async fn handle_connection(
                     }
                     response
                 }
-                "session/modelCatalog" => config
+                "session/modelCatalog" | "models/catalog" => config
                     .lock()
                     .unwrap()
                     .model_catalog

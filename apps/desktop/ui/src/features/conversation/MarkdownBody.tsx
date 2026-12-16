@@ -1,4 +1,4 @@
-import { webviewImageSrc } from "../../lib/image-src";
+import { retryLocalImageAfterGrant, webviewImageSrc } from "../../lib/image-src";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -473,12 +473,15 @@ function MarkdownBody({ content, workspaceRoot, onFilePathClick, changedFiles, c
         },
         img({ src, alt }) {
           const label = alt || "附加的图片";
+          const rawSrc = typeof src === "string" ? src : "";
           const shown = markdownImageSrc(
-            typeof src === "string" ? src : "",
+            rawSrc,
             workspaceRoot,
           );
+          const onError = (event: React.SyntheticEvent<HTMLImageElement>) =>
+            retryLocalImageAfterGrant(event.currentTarget, rawSrc, workspaceRoot ?? undefined);
           if (!onImagePreview || !shown) {
-            return <img className="md-image" src={shown} alt={label} />;
+            return <img className="md-image" src={shown} alt={label} onError={onError} />;
           }
           return (
             <button
@@ -488,7 +491,7 @@ function MarkdownBody({ content, workspaceRoot, onFilePathClick, changedFiles, c
               aria-label={`预览 ${label}`}
               title="预览图片"
             >
-              <img className="md-image" src={shown} alt={label} />
+              <img className="md-image" src={shown} alt={label} onError={onError} />
             </button>
           );
         },

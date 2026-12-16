@@ -35,6 +35,15 @@
   --agent-warning: #d9a94f;
   --agent-danger: #ef7266;
 
+  /* Brand accent: a restrained cool indigo. Reserved for the current session
+     marker, the active send button, progress fills and focus rings — nothing
+     decorative. Everything else still builds hierarchy from luminance. */
+  --brand: #8d9bff;
+  --brand-hover: #a6b1ff;
+  --brand-ink: #0d0d0d;
+  --brand-soft: rgba(141, 155, 255, 0.14);
+  --text-emphasis: #ececec;
+
   /* --- Surfaces ----------------------------------------------------------- */
   --app-bg: var(--agent-charcoal-900);
   --panel-bg: var(--agent-charcoal-900);
@@ -42,10 +51,10 @@
   --surface-alt-bg: var(--agent-charcoal-800);
   --surface-muted-bg: #171717;
   --bg-elevated: var(--surface-bg);
-  --shell-rail-bg: var(--agent-charcoal-950);
+  --shell-rail-bg: var(--agent-charcoal-980);
   --shell-sidebar-bg: var(--agent-charcoal-950);
   --shell-center-bg: var(--app-bg);
-  --shell-review-bg: var(--app-bg);
+  --shell-review-bg: var(--agent-charcoal-950);
   --shell-titlebar-bg: var(--agent-charcoal-950);
   --surface-hover: rgba(255, 255, 255, 0.06);
   --surface-active: rgba(255, 255, 255, 0.10);
@@ -56,7 +65,7 @@
   --border: rgba(255, 255, 255, 0.10);
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-focus: rgba(255, 255, 255, 0.55);
+  --border-focus: rgba(141, 155, 255, 0.70);
 
   /* Scrollbars: barely visible at rest, legible on hover */
   --scroll-thumb: rgba(255, 255, 255, 0.08);
@@ -117,7 +126,7 @@
   /* The transcript has its own knob because it is the one surface tuned by eye
      rather than by rule — it currently tracks `--font-size-body`, but changing
      it here must not move the composer, sidebar, or settings. */
-  --font-size-chat: 14px;
+  --font-size-chat: 14.5px;
   --font-size-ui: 14px;
   --font-size-sm: 13px;
   --font-size-xs: 12px;
@@ -150,10 +159,10 @@
   --interactive-selected-border: rgba(255, 255, 255, 0.12);
   --shadow-selected: none;
   --shadow-shell: 0 10px 32px rgba(0, 0, 0, 0.30);
-  --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.34);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-agent-glow: none;
-  --transition-fast: 140ms ease;
-  --transition-med: 200ms ease;
+  --transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-med: 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* The default theme is the flagship neutral dark. */
@@ -231,6 +240,11 @@
   --agent-success: #1a7f4b;
   --agent-warning: #8a6100;
   --agent-danger: #c4342b;
+  --brand: #4f5fe0;
+  --brand-hover: #3e4dcc;
+  --brand-ink: #ffffff;
+  --brand-soft: rgba(79, 95, 224, 0.10);
+  --text-emphasis: #000000;
 
   /* --- Surfaces ----------------------------------------------------------- */
   --app-bg: #ffffff;
@@ -247,7 +261,7 @@
   --shell-rail-bg: #f4f4f4;
   --shell-sidebar-bg: #f4f4f4;
   --shell-center-bg: #ffffff;
-  --shell-review-bg: #ffffff;
+  --shell-review-bg: #fafafa;
   --shell-titlebar-bg: #f4f4f4;
   --surface-hover: rgba(13, 13, 13, 0.05);
   --surface-active: rgba(13, 13, 13, 0.08);
@@ -258,7 +272,7 @@
   --border: rgba(13, 13, 13, 0.12);
   --border-strong: rgba(13, 13, 13, 0.20);
   --border-subtle: rgba(13, 13, 13, 0.08);
-  --border-focus: rgba(13, 13, 13, 0.55);
+  --border-focus: rgba(79, 95, 224, 0.60);
 
   --scroll-thumb: rgba(13, 13, 13, 0.16);
   --scroll-thumb-hover: rgba(13, 13, 13, 0.28);
@@ -305,7 +319,7 @@
   --interactive-selected-border: rgba(13, 13, 13, 0.12);
   --shadow-selected: none;
   --shadow-shell: 0 12px 32px rgba(13, 13, 13, 0.10);
-  --shadow-elevated: 0 8px 24px rgba(13, 13, 13, 0.10);
+  --shadow-elevated: 0 12px 32px rgba(13, 13, 13, 0.10), 0 1px 2px rgba(13, 13, 13, 0.06);
   --shadow-agent-glow: none;
 }
 

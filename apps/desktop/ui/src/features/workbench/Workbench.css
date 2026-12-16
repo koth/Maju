@@ -880,11 +880,13 @@ body.is-resizing-left-sidebar {
 }
 
 .agent-plan-dock .agent-plan-environment {
-  padding: 18px 18px 20px;
+  --env-icon-gap: 10px;
+  padding: 14px 16px 16px;
 }
 
 .agent-plan-dock .agent-plan-environment-header {
-  margin-bottom: 12px;
+  min-height: 24px;
+  margin-bottom: 8px;
 }
 
 .agent-plan-dock .agent-plan-environment-title {
@@ -895,8 +897,9 @@ body.is-resizing-left-sidebar {
 
 .agent-plan-dock .agent-plan-env-add {
   display: inline-flex;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
@@ -938,20 +941,15 @@ body.is-resizing-left-sidebar {
 }
 
 .agent-plan-dock .agent-plan-env-row {
-  min-height: 30px;
+  min-height: 32px;
   color: var(--text-strong);
 }
 
 .agent-plan-dock .agent-plan-env-label,
 .agent-plan-dock .agent-plan-env-action {
-  gap: 11px;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
   color: inherit;
-}
-
-.agent-plan-dock .agent-plan-env-label.has-menu {
-  gap: 7px;
 }
 
 .agent-plan-dock .agent-plan-env-change-metrics {

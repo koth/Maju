@@ -1,11 +1,19 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { webviewImageSrc } from "../../lib/image-src";
+import { retryLocalImageAfterGrant, webviewImageSrc } from "../../lib/image-src";
 import { PatchDiff } from "@pierre/diffs/react";
 import type { AppTheme, DiffHunk, ToolDiffPreview, ToolInvocation } from "../../types";
-import { sessionGetToolDetail } from "../../lib/tauri";
+import { openExternalUrl, sessionGetToolDetail } from "../../lib/tauri";
+import {
+  isPresentTool,
+  presentedFiles,
+  presentErrorText,
+  presentHeaderTitle,
+  presentVerb,
+  type PresentedFile,
+} from "./present-presentation";
 import { useCurrentAppTheme } from "../../lib/use-app-theme";
 import { useHorizontalScrollControls } from "../../lib/use-horizontal-scroll-controls";
-import { deriveToolPresentation, type ToolPresentation } from "./tool-presentation";
+import { cleanToolOutput, deriveToolPresentation, type ToolPresentation } from "./tool-presentation";
 import { getDiffStats, previewToCompactPatch } from "./compact-patch";
 import {
   classifyCommandPresentation,
@@ -169,6 +177,7 @@ interface ToolRenderModel {
   imageGeneration: ImageGenerationMode | null;
   /// 生图/改图结果里的图片引用（原始形态，显示 URL 在渲染层转换）。
   imageRefs: string[];
+  presentFiles: PresentedFile[];
 }
 
 const toolRenderModelCache = new WeakMap<ToolInvocation, ToolRenderModel>();
@@ -183,6 +192,7 @@ function toolRenderModel(tool: ToolInvocation): ToolRenderModel {
 
 function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
   const presentation = deriveToolPresentation(tool);
+  const presentTool = isPresentTool(tool);
   const commandApplyPatchPreviews =
     presentation.presentationKind === "command"
       ? diffPreviewsFromApplyPatchCommand(presentation.command)
@@ -217,9 +227,12 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
       : classifyTool(tool);
   const outputLines = getOutputLines(tool);
   const detailLines = getDetailLines(tool);
-  const logEntries = getVisibleLogEntries(tool);
-  const errorLine =
-    tool.error && !isVagueError(tool.error) ? tool.error : null;
+  // present: the log entries just echo the error/result, and the error field
+  // holds only the bare code; show one specific error line instead.
+  const logEntries = presentTool ? { entries: [], omitted: 0 } : getVisibleLogEntries(tool);
+  const errorLine = presentTool
+    ? presentErrorText(tool)
+    : tool.error && !isVagueError(tool.error) ? tool.error : null;
   const diffStats = getDiffStats(diffPreviews);
   // Completed "edit" tools with no reviewable patch should not claim 已编辑.
   // Keep 编辑中 while running; only the finished verb falls back to 已运行.
@@ -238,7 +251,9 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
   // 直接展示生成结果的大图预览。
   const imageGeneration = imageGenerationMode(tool);
   const imageRefs = imageGeneration ? imageGenerationImages(tool) : [];
-  const verb = imageGeneration
+  const verb = presentTool
+    ? presentVerb(tool.status)
+    : imageGeneration
     ? imageGenerationVerb(tool.status, imageGeneration)
     : toolVerb(tool.status, verbCategory);
   // When we demote a finished edit to "已运行", also leave the edit-only
@@ -252,6 +267,7 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
     effectiveCategory === "editing" ? trackedDiffPaths : [],
   );
   const headerTitle =
+    (presentTool ? presentHeaderTitle(tool) : null) ??
     (imageGeneration ? imageGenerationPromptTitle(tool) : null) ??
     (effectiveCategory === "editing"
       ? extractHeaderTitle(tool, trackedDiffPaths)
@@ -263,13 +279,16 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
       : extractHeaderTitle(tool, trackedDiffPaths));
 
   // raw_output as expandable content (for non-terminal tools like Read, Search, etc.)
-  const rawOutputLines = getRawOutputLines(tool);
+  const rawOutputLines = presentTool ? { lines: [], omitted: 0 } : getRawOutputLines(tool);
+  const presentFiles = presentTool && tool.status === "Succeeded" ? presentedFiles(tool) : [];
   const explorationResult =
     presentation.presentationKind !== "command" && effectiveCategory === "exploring"
       ? getExplorationResult(tool, cmdDetail, detailLines.lines, outputLines.lines, rawOutputLines.lines)
       : null;
   const shellPresentation =
-    presentation.presentationKind === "command" && effectiveCategory !== "editing"
+    presentTool
+      ? null
+      : presentation.presentationKind === "command" && effectiveCategory !== "editing"
       ? presentation
       : effectiveCategory === "exploring"
         ? deriveExplorationShellPresentation(
@@ -306,7 +325,9 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
   const showEditingDiffOnly = effectiveCategory === "editing" && hasReviewableDiff;
 
   // Does this card have expandable content?
-  const hasDetail = showEditingDiffOnly
+  const hasDetail = presentTool
+    ? !!errorLine
+    : showEditingDiffOnly
     ? true
     : !!errorLine ||
       !!cmdDetail ||
@@ -344,6 +365,7 @@ function computeToolRenderModel(tool: ToolInvocation): ToolRenderModel {
     hasDetail,
     imageGeneration,
     imageRefs,
+    presentFiles,
   };
 }
 
@@ -451,6 +473,7 @@ function ToolCallCardImpl({
     needsPermission,
     hasDetail,
     imageRefs,
+    presentFiles,
   } = toolRenderModel(tool);
   const imagePreviews = imageRefs.map(resolveImageDisplaySrc);
   const canStopTool =
@@ -514,6 +537,17 @@ function ToolCallCardImpl({
       </div>
 
       {/* 生图/改图结果大图预览：紧跟卡片，不折叠进展开区 */}
+      {presentFiles.length > 0 && (
+        <div className="tc-present-files">
+          {presentFiles.map((file) => (
+            <PresentedFileCard
+              key={file.path}
+              file={file}
+              onPreview={(src) => setPreviewImage(src)}
+            />
+          ))}
+        </div>
+      )}
       {imagePreviews.length > 0 && (
         <div className="tc-image-previews">
           {imagePreviews.map((src, index) => (
@@ -742,6 +776,56 @@ function ToolCallCardImpl({
   );
 }
 
+/// Native path → `file://` URL for the system opener. Presented files may live
+/// outside the workspace (e.g. ~/.kodex/chats), so the workspace-scoped
+/// `fs_reveal` command cannot be used.
+function fileUrl(path: string): string {
+  if (/^file:\/\//i.test(path)) return path;
+  const normalized = path.replace(/\\/g, "/");
+  return normalized.startsWith("/") ? `file://${normalized}` : `file:///${normalized}`;
+}
+
+function PresentedFileCard({
+  file,
+  onPreview,
+}: {
+  file: PresentedFile;
+  onPreview: (src: string) => void;
+}) {
+  const src = file.isImage ? webviewImageSrc(file.path) : null;
+  return (
+    <div className="tc-present-file">
+      {src && (
+        <button
+          type="button"
+          className="tc-present-thumb"
+          onClick={() => onPreview(src)}
+          aria-label={`预览 ${file.name}`}
+        >
+          <img
+            src={src}
+            alt={file.name}
+            onError={(event) => retryLocalImageAfterGrant(event.currentTarget, file.path)}
+          />
+        </button>
+      )}
+      <div className="tc-present-meta">
+        <div className="tc-present-name" title={file.path}>{file.name}</div>
+        {file.description && <div className="tc-present-desc">{file.description}</div>}
+      </div>
+      <div className="tc-present-actions">
+        <button
+          type="button"
+          className="tc-present-btn"
+          onClick={() => void openExternalUrl(fileUrl(file.path), "present-file").catch(() => {})}
+        >
+          打开
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface ShellToolPanelProps {
   presentation: ToolPresentation;
   rawDetailsOpen: boolean;
@@ -794,7 +878,9 @@ function ShellToolPanel({
       <div className="tc-shell-body">
         {presentation.command && (
           <pre className="tc-shell-command">
-            <span className="tc-shell-prompt">$ </span>
+            {presentation.toolLabel === "Shell" && (
+              <span className="tc-shell-prompt">$ </span>
+            )}
             {presentation.command}
           </pre>
         )}
@@ -914,7 +1000,8 @@ function deriveExplorationShellPresentation(
     presentationKind: "command",
     toolLabel: "Explore",
     command,
-    primaryOutput: outputParts.length > 0 ? outputParts.join("\n\n") : presentation.primaryOutput,
+    primaryOutput:
+      cleanToolOutput(outputParts.join("\n\n")) ?? presentation.primaryOutput,
   };
 }
 
@@ -961,7 +1048,7 @@ function deriveExecutedEditShellPresentation(
     toolLabel: executedEditToolLabel(tool, presentation),
     command,
     primaryOutput:
-      outputParts.length > 0 ? outputParts.join("\n\n") : presentation.primaryOutput,
+      cleanToolOutput(outputParts.join("\n\n")) ?? presentation.primaryOutput,
   };
 }
 
@@ -1004,12 +1091,12 @@ function executedEditInvocationSummary(
 
   const toolName = tool.name?.trim();
   if (toolName && !isGenericToolName(toolName)) {
-    return path ? `${toolName} ${path}` : toolName;
+    return path && path !== toolName ? `${toolName} ${path}` : toolName;
   }
 
   const kind = tool.kind?.trim();
   if (kind && !isGenericToolName(kind)) {
-    return path ? `${kind} ${path}` : kind;
+    return path && path !== kind ? `${kind} ${path}` : kind;
   }
 
   return path;

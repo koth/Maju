@@ -160,25 +160,51 @@ function extractCommand(tool: ToolInvocation): string | null {
 }
 
 function extractPrimaryOutput(tool: ToolInvocation, commandLike: boolean): string | null {
-  const terminalOutput = normalizeOutput(tool.terminal_output?.output);
-  if (terminalOutput) return terminalOutput;
-
-  const error = normalizeOutput(tool.error);
-  if (error) return error;
-
-  const detail = normalizeOutput(tool.detail_text);
-  if (detail) return detail;
-
-  const logText = logsToOutput(tool.logs);
-  if (logText) return logText;
-
-  if (!commandLike) {
-    const raw = readableRawOutput(tool.raw_output);
-    return raw && !isLowValueOutput(raw, tool.summary) ? raw : null;
-  }
-
+  void commandLike;
+  // Real output first; progress chatter (detail/logs such as
+  // "Requested pwsh" / "已完成 completed") only as a last resort.
   const raw = readableRawOutput(tool.raw_output);
-  return raw && !isLowValueOutput(raw, tool.summary) ? raw : null;
+  const candidates = [
+    tool.terminal_output?.output,
+    tool.error,
+    raw && !isLowValueOutput(raw, tool.summary) ? raw : null,
+    tool.detail_text,
+    logsToOutput(tool.logs),
+  ];
+  for (const candidate of candidates) {
+    const cleaned = cleanToolOutput(normalizeOutput(candidate));
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
+
+const NOISE_LINE =
+  /^(?:requested\b.*|(?:已完成|完成|运行中|进行中|已开始)?\s*(?:completed|complete|in_progress|in progress|pending|running|started|ok|success|done)\.?)$/i;
+
+/**
+ * Removes progress chatter and tool-result envelopes so the detail panel
+ * shows what the tool actually produced:
+ * - status lines like `Requested read …`, `已完成 completed`
+ * - read-tool wrappers `<path>…</path>`, `<type>…</type>`, `<content>`, and
+ *   the `N: ` line-number gutter inside them.
+ */
+export function cleanToolOutput(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const hasReadEnvelope = /<content>/.test(text) && /<path>/.test(text);
+  const lines: string[] = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (NOISE_LINE.test(trimmed)) continue;
+    if (hasReadEnvelope) {
+      if (/^<\/?(?:path|type|content)>/.test(trimmed) && /(?:<\/(?:path|type)>|^<\/?content>)$/.test(trimmed)) continue;
+      if (/^\((?:End of file|Showing lines)\b.*\)$/.test(trimmed)) continue;
+      lines.push(line.replace(/^\d+: ?/, ""));
+      continue;
+    }
+    lines.push(line);
+  }
+  const result = lines.join("\n").replace(/^\s*\n+|\n+\s*$/g, "");
+  return result.trim() ? result : null;
 }
 
 function extractRawDetails(tool: ToolInvocation): RawToolDetail[] {

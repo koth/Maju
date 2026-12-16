@@ -573,6 +573,11 @@ export async function fsPathExists(paths: string[]): Promise<boolean[]> {
   return invoke<boolean[]>("fs_path_exists", { paths });
 }
 
+/** Grant the asset protocol read access to one local image file. */
+export async function assetAllowImage(path: string): Promise<boolean> {
+  return invoke<boolean>("asset_allow_image", { path });
+}
+
 export async function companionStageModel(sourcePath: string): Promise<string> {
   return invoke<string>("companion_stage_model", { sourcePath });
 }

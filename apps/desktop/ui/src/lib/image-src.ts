@@ -76,28 +76,64 @@ function resolveAgainstWorkspace(path: string, workspaceRoot: string): string | 
  * objects and workspace-relative paths. Whether a file may be served is then
  * enforced by the native asset protocol's scope, not by a filename extension.
  */
-export function webviewImageSrc(source: string, workspaceRoot?: string): string {
+/**
+ * The absolute native path an image reference points to, or null when the
+ * reference is not a local file (data:, http:, asset:, unresolved relative).
+ */
+export function localImagePath(source: string, workspaceRoot?: string): string | null {
   const raw = (source ?? "").trim();
-  if (!raw || FETCHABLE_SOURCE.test(raw) || !isTauri()) return raw;
+  if (!raw || FETCHABLE_SOURCE.test(raw)) return null;
 
   // mdast's URI normalization percent-encodes backslashes before the component
   // sees them. Decode plain local paths too, not only file:// URLs, or a
   // Windows drive becomes C:%5C... and is mistaken for a relative URI.
   let path = FILE_URL.test(raw) ? pathFromFileUrl(raw) : decodePath(raw);
-  if (!path) return raw;
+  if (!path) return null;
 
   const absolute = WINDOWS_DRIVE.test(path) || path.startsWith("\\\\") || path.startsWith("/");
   if (!absolute) {
-    if (!workspaceRoot) return raw;
+    if (!workspaceRoot) return null;
     const resolved = resolveAgainstWorkspace(path, workspaceRoot);
-    if (!resolved) return raw;
+    if (!resolved) return null;
     path = resolved;
   }
 
-  path = normalizeLocalPath(path);
+  return normalizeLocalPath(path);
+}
+
+export function webviewImageSrc(source: string, workspaceRoot?: string): string {
+  const raw = (source ?? "").trim();
+  if (!raw || FETCHABLE_SOURCE.test(raw) || !isTauri()) return raw;
+  const path = localImagePath(raw, workspaceRoot);
+  if (!path) return raw;
   try {
     return convertFileSrc(path);
   } catch {
     return raw;
   }
+}
+
+/**
+ * `<img onError>` handler for local images outside the static asset scope
+ * (e.g. a file the agent wrote anywhere on disk). Asks the host to grant this
+ * one image file, then reloads the element once. Never loops.
+ */
+export function retryLocalImageAfterGrant(
+  img: HTMLImageElement,
+  source: string,
+  workspaceRoot?: string,
+): void {
+  if (!isTauri() || img.dataset.assetGrantTried === "1") return;
+  const path = localImagePath(source, workspaceRoot);
+  if (!path) return;
+  img.dataset.assetGrantTried = "1";
+  const src = img.src;
+  void import("./tauri")
+    .then(({ assetAllowImage }) => assetAllowImage(path))
+    .then((granted) => {
+      if (!granted) return;
+      img.removeAttribute("src");
+      img.src = src;
+    })
+    .catch(() => {});
 }
