@@ -985,7 +985,7 @@
   width: 100%;
   height: 8px;
   margin-top: 10px;
-  accent-color: var(--accent);
+  accent-color: var(--brand);
 }
 
 .settings-usage-section {
@@ -2758,4 +2758,3 @@
   --usage-chart-9: #7c5e92;
   --usage-chart-placeholder-stripe: color-mix(in srgb, var(--text-soft) 18%, transparent);
 }
-

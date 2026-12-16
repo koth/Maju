@@ -62,6 +62,41 @@ export const PIERRE_DIFF_OPTIONS_BASE = {
       background-image: none !important;
     }
 
+    // "N unmodified lines" collapse bar: a quiet hairline-framed strip in the
+    // UI font instead of pierre's default filled grey slab. Hover is the only
+    // moment it lifts, so it reads as an affordance, not as content.
+    [data-separator="line-info"] {
+      height: 28px !important;
+    }
+
+    [data-expand-button],
+    [data-separator-content] {
+      background-color: color-mix(in srgb, var(--text-strong) 3%, var(--diffs-bg)) !important;
+      color: var(--text-soft) !important;
+      transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    [data-separator-content] {
+      font-family: var(--font-sans, inherit) !important;
+      font-size: 12px !important;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.01em;
+    }
+
+    [data-expand-button] {
+      border-right: 1px solid var(--diffs-bg) !important;
+    }
+
+    [data-expand-index] [data-separator-content]:hover {
+      text-decoration: none !important;
+    }
+
+    [data-expand-button]:hover,
+    [data-expand-index] [data-separator-content]:hover {
+      background-color: color-mix(in srgb, var(--text-strong) 7%, var(--diffs-bg)) !important;
+      color: var(--text-strong) !important;
+    }
+
     // The pierre renderer puts its own scrollbars INSIDE the shadow DOM on
     // [data-code] (overflow: scroll). The vertical one is the bright bar that
     // appears once content is long enough to scroll; its thumb falls back to

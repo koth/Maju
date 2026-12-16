@@ -1327,8 +1327,54 @@ it("classifies CodeBuddy file replacement payloads as editing even when presente
 
     expect(container.textContent).toContain("step one");
     expect(container.textContent).toContain("step two");
-    expect(container.textContent).toContain("Requested");
+    expect(container.textContent).not.toContain("Requested");
     expect(container.textContent).toContain("searched files");
+  });
+
+  it("renders DSH apply_patch input as a diff", () => {
+    const tool = makeTool({
+      status: "Succeeded",
+      kind: "edit",
+      name: "apply_patch",
+      raw_input: JSON.stringify({
+        input:
+          "*** Begin Patch\n*** Update File: src/a.css\n@@\n .a {\n-  margin: 0;\n+  padding: 4px;\n }\n*** End Patch",
+      }),
+      raw_output: "Success. Updated the following files:\nM D:\\src\\a.css",
+    });
+    const { container } = render(
+      <ToolCallCard tool={tool} nested={false} onPermissionSelect={() => {}} />,
+    );
+    expect(container.textContent).toContain("已编辑");
+    expect(container.querySelector(".tc-diff-added")?.textContent).toBe("+1");
+    fireEvent.click(container.querySelector(".tc-header-line")!);
+    expect(container.querySelector(".tc-diff-preview")).not.toBeNull();
+    expect(container.querySelector(".tc-shell-panel")).toBeNull();
+  });
+
+  it("strips progress chatter and read envelopes from expanded output", () => {
+    const tool = makeTool({
+      status: "Succeeded",
+      kind: "read",
+      name: "read",
+      raw_input: JSON.stringify({ file_path: "src/a.css" }),
+      raw_output:
+        "<path>D:\\a.css</path>\n<type>file</type>\n<content>\n1: .a {\n2:   color: red;\n</content>",
+      logs: [
+        { title: "Requested", body: "read src/a.css" },
+        { title: "已完成", body: "completed" },
+      ],
+    });
+    const { container } = render(
+      <ToolCallCard tool={tool} nested={false} onPermissionSelect={() => {}} />,
+    );
+    fireEvent.click(container.querySelector(".tc-header-line")!);
+    const text = container.textContent ?? "";
+    expect(text).toContain("color: red;");
+    expect(text).not.toContain("Requested");
+    expect(text).not.toContain("completed");
+    expect(text).not.toContain("<path>");
+    expect(text).not.toContain("1: ");
   });
 
   it("renders command tools as a shell panel when expanded", () => {

@@ -476,11 +476,11 @@
 }
 
 .sl-section-title {
-  padding: 0 10px;
+  padding: 0 10px 4px;
   color: var(--text-soft);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-2xs);
   font-weight: 500;
-  letter-spacing: 0;
+  letter-spacing: 0.02em;
   text-transform: none;
 }
 
@@ -531,6 +531,22 @@
   border-color: transparent;
   box-shadow: none;
   color: var(--text-strong);
+}
+
+/* Current session: a 2px brand tick plus brightened title. */
+.sl-item.sl-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+
+.sl-item.sl-active .sl-item-title {
+  color: var(--text-emphasis);
 }
 
 .sl-item-main {
@@ -1389,9 +1405,10 @@
   min-width: 0;
   overflow: hidden;
   color: currentColor;
-  /* 比会话名大一号（项目名 15px / 会话名 14px），字重再各差一档 —— 对齐 ChatGPT 侧栏。 */
-  font-size: 15px;
-  font-weight: 500;
+  /* 三级层级：项目名 14px/600 → 会话名 14px/400 → 分组标题 11px soft。
+     项目名与会话名同号，只靠字重和明度区分，侧栏更整齐。 */
+  font-size: var(--font-size-ui);
+  font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1403,7 +1420,7 @@
 
 .sl-workspace-section.is-active .sl-workspace-name {
   color: var(--text-strong);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .sl-workspace-state {

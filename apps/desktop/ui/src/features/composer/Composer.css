@@ -801,7 +801,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--brand);
 }
 
 .agent-plan-environment {
@@ -850,7 +850,7 @@
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: var(--env-icon-gap, 8px);
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.2;
@@ -862,7 +862,11 @@
 }
 
 .agent-plan-env-label.has-menu {
-  gap: 6px;
+  gap: var(--env-icon-gap, 8px);
+}
+
+.agent-plan-env-label.has-menu .agent-plan-env-chevron {
+  margin-left: -2px;
 }
 
 .agent-plan-env-label.is-disabled {
@@ -874,7 +878,7 @@
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: var(--env-icon-gap, 8px);
   margin: 0;
   padding: 0;
   border: 0;
@@ -970,7 +974,8 @@
   min-width: 0;
   flex-wrap: wrap;
   gap: 5px;
-  padding-left: 28px;
+  /* Indent to the label text column: icon width + icon gap. */
+  padding-left: calc(16px + var(--env-icon-gap, 8px));
   color: var(--text-soft);
   font-size: var(--font-size-2xs);
   font-weight: 600;
@@ -987,6 +992,7 @@
   gap: 5px;
   font-size: var(--font-size-xs);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 
@@ -2001,12 +2007,13 @@
 
 .composer-attachment-btn {
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   flex-shrink: 0;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -2048,7 +2055,7 @@
 }
 
 .composer-attachment-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: none;
 }
 
 .composer-utility-mark {
@@ -2164,8 +2171,8 @@
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--radius-pill);
-  padding: 0 10px 0 12px;
-  min-height: 40px;
+  padding: 0 8px 0 10px;
+  min-height: 32px;
   box-shadow: none;
 }
 
@@ -2177,8 +2184,9 @@
 
 /* Default value inside Mode trigger is a touch larger to read as a pill label. */
 .composer-control-select[data-control-category="Mode"] .composer-control-value {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  color: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
   max-width: 160px;
 }
 
@@ -2187,8 +2195,8 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 0 10px;
     border: 1px solid transparent;
     border-radius: var(--radius-pill);
     background: transparent;
@@ -2198,8 +2206,9 @@
   }
 
   .composer-control-select.is-readonly .composer-control-value {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
   }
 
 .composer-control-icon-slot {
@@ -2263,52 +2272,60 @@
   text-transform: none;
 }
 
-/* Provider / Model: stack label above value to mirror the design. */
+/* Provider / Model: one-line pills. The "Provider"/"Model" caption stays in
+   the DOM for screen readers and tests but is visually hidden — the glyph
+   already says which control it is, and a two-line stack made the rail look
+   heavier than the prompt itself. */
 .composer-control-select[data-control-id="model"] .composer-control-trigger,
 .composer-control-select[data-control-id$=":provider"] .composer-control-trigger {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+  display: inline-flex;
   align-items: center;
-  column-gap: 8px;
-  padding: 4px 10px;
-  min-height: 40px;
+  gap: 6px;
+  padding: 0 8px 0 9px;
+  min-height: 32px;
   border-radius: var(--radius-pill);
 }
 
 .composer-control-select[data-control-id="model"] .composer-control-label,
 .composer-control-select[data-control-id$=":provider"] .composer-control-label {
-  grid-column: 2;
-  grid-row: 1;
-  font-size: var(--font-size-2xs);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--text-soft);
-  justify-self: start;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .composer-control-select[data-control-id="model"] .composer-control-value,
 .composer-control-select[data-control-id$=":provider"] .composer-control-value {
-  grid-column: 2;
-  grid-row: 2;
+  color: inherit;
   font-size: var(--font-size-sm);
-  font-weight: 600;
-  line-height: 1.1;
-  max-width: 140px;
+  font-weight: 500;
+  line-height: 1;
+  max-width: 180px;
 }
 
 .composer-control-select[data-control-id="model"] .composer-control-icon-slot,
 .composer-control-select[data-control-id$=":provider"] .composer-control-icon-slot {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
+  color: inherit;
 }
 
-.composer-control-select[data-control-id="model"] .composer-control-chevron,
-.composer-control-select[data-control-id$=":provider"] .composer-control-chevron {
-  grid-column: 3;
-  grid-row: 1 / span 2;
-  justify-self: end;
+.composer-control-select[data-control-id="model"] .composer-control-icon-slot .composer-control-glyph,
+.composer-control-select[data-control-id$=":provider"] .composer-control-icon-slot .composer-control-glyph {
+  width: 14px;
+  height: 14px;
+}
+
+/* Provider and model belong together: no gap-lit seam between them. */
+.composer-rail-right {
+  gap: 2px;
+}
+
+.composer-rail-right .composer-send-btn {
+  margin-left: 6px;
 }
 
 .composer-control-value {
@@ -2434,12 +2451,12 @@
 
 /* Static control mirrors the model trigger layout (icon + label + value). */
 .composer-static-control[data-control-id="model"] {
-  display: grid;
-  grid-template-columns: auto 1fr;
+  display: inline-flex;
   align-items: center;
-  column-gap: 8px;
-  padding: 4px 10px;
-  min-height: 40px;
+  gap: 6px;
+  padding: 0 9px;
+  min-height: 32px;
+  font-size: var(--font-size-sm);
   border-radius: var(--radius-pill);
 }
 
@@ -2501,15 +2518,15 @@
 }
 
 .composer-send-btn-active {
-  background: var(--accent);
+  background: var(--brand);
   border-color: transparent;
-  color: var(--accent-ink);
+  color: var(--brand-ink);
   box-shadow: none;
 }
 
 .composer-send-btn-active:hover:not(:disabled) {
   transform: translateY(-1px);
-  background: var(--accent-hover);
+  background: var(--brand-hover);
   box-shadow: none;
 }
 

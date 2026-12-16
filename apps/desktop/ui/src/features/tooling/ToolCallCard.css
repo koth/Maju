@@ -73,6 +73,11 @@
   background: var(--interactive-hover);
 }
 
+.tc-expandable:hover .tc-verb,
+.tc-expandable:hover .tc-cmd {
+  color: var(--text-strong);
+}
+
 .tc-header-line:disabled {
   color: var(--text-muted);
   cursor: default;
@@ -84,15 +89,23 @@
   outline-offset: -2px;
 }
 
-/* Chevron: hidden by default, visible on hover */
+/* Chevron: faint at rest so the row reads as expandable, full on hover/open */
 .tc-chevron {
   flex-shrink: 0;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+  font-size: 14px;
+  line-height: 1;
   color: var(--text-soft);
-  opacity: 0;
-  transition: opacity 0.15s, transform 0.15s;
+  opacity: 0.35;
+  transition: opacity 0.15s, transform 0.18s ease;
   margin-left: auto;
   padding-left: 8px;
+  box-sizing: content-box;
 }
 
 .tc-expandable:hover .tc-chevron {
@@ -169,7 +182,9 @@
 
 .tc-cmd {
   flex: 1 1 auto;
-  color: var(--text-strong);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -180,8 +195,12 @@
   display: inline-flex;
   flex-shrink: 0;
   gap: 5px;
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted-bg);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -227,16 +246,38 @@
 }
 
 /* ── Shell panel for expanded command tools ── */
-/* Borderless: expanded detail is indented and dimmed, not boxed. */
+/* Expanded detail sits in a light framed well: header bar, command, output. */
 .tc-shell-panel {
-  margin: 2px 0 6px 6px;
+  margin: 4px 0 8px;
+  box-sizing: border-box;
+  width: 100%;
   overflow: hidden;
-  max-width: min(100%, 760px);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  max-width: min(100%, 860px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted-bg);
   color: var(--text-muted);
   box-shadow: none;
+  animation: tc-panel-in 0.16s ease-out;
+}
+
+@keyframes tc-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-shell-panel,
+  .tc-diff-list,
+  .tc-output-block {
+    animation: none;
+  }
 }
 
 .tc-shell-header {
@@ -244,17 +285,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 26px;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
+  min-height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-bg) 60%, transparent);
 }
 
 .tc-shell-label {
   color: var(--text-soft);
   font-size: var(--font-size-2xs);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
@@ -281,33 +322,32 @@
 }
 
 .tc-shell-command {
-  padding: 2px 0 4px;
+  padding: 10px 12px;
   color: var(--tc-command);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .tc-shell-prompt {
-  color: var(--text-soft);
+  color: var(--accent);
+  opacity: 0.8;
   user-select: none;
 }
 
 .tc-shell-output {
   max-height: 320px;
   overflow: auto;
-  padding: 0 12px 12px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 10px 12px 12px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.55;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 .tc-shell-command + .tc-shell-output {
-  margin-top: 2px;
-  padding-top: 10px;
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .tc-shell-empty {
@@ -317,9 +357,15 @@
 }
 
 .tc-shell-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 10%, transparent);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
 }
 
@@ -341,18 +387,25 @@
 }
 
 .tc-raw-toggle {
-  border: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 0;
+  padding: 2px 6px;
 }
 
 .tc-raw-toggle:hover,
 .tc-raw-toggle:focus-visible {
+  background: var(--interactive-hover);
   color: var(--text-muted);
+}
+
+.tc-raw-toggle[aria-expanded="true"] {
+  border-color: var(--border-subtle);
+  color: var(--text-strong);
 }
 
 .tc-raw-details {
@@ -391,14 +444,25 @@
    would clip position:sticky table headers inside diff views.
    Borderless: a recessed well would be a second frame inside the row. */
 .tc-output-block {
-  margin-top: 2px;
-  padding: 2px 0 2px 6px;
+  margin: 4px 0 6px;
+  max-width: min(100%, 860px);
+  padding: 6px 10px;
   border: 0;
-  border-left: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: transparent;
+  border-left: 2px solid var(--border-subtle);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-muted-bg);
   content-visibility: auto;
   contain-intrinsic-size: 40px;
+  animation: tc-panel-in 0.16s ease-out;
+}
+
+.tc-output-block + .tc-output-block {
+  margin-top: -2px;
+}
+
+.tc-output-block:has(.tc-output-error) {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface-muted-bg));
 }
 
 .tc-output-line {
@@ -413,6 +477,7 @@
 
 .tc-output-prefix {
   color: var(--text-soft);
+  opacity: 0.6;
   user-select: none;
 }
 
@@ -454,24 +519,27 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 4px 0 4px 6px;
+  margin: 4px 0 8px;
+  max-width: min(100%, 960px);
+  animation: tc-panel-in 0.16s ease-out;
 }
 
 .tc-diff-preview {
   overflow: hidden;
-  /* A diff needs a well to read against the canvas, but not a frame. */
-  border: 0;
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   background: var(--surface-muted-bg);
 }
 
 .tc-diff-path {
   overflow: hidden;
-  padding: 5px 9px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-soft);
+  background: color-mix(in srgb, var(--surface-bg) 60%, transparent);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -506,18 +574,19 @@
 }
 
 .tc-permission-panel {
-  margin: 4px 0 4px 6px;
-  padding: 8px 10px;
-  /* An interactive prompt earns a raised surface, but still no border: the
-     fill alone separates it from the transcript. */
-  border: 0;
+  margin: 6px 0 8px;
+  max-width: min(100%, 860px);
+  padding: 10px 12px;
+  /* An interactive prompt must stand out: raised surface + warning accent. */
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border-subtle));
+  border-left: 3px solid var(--warning);
   border-radius: var(--radius-md);
   background: var(--surface-bg);
 }
 
 .tc-permission-title {
-  margin-bottom: 7px;
-  color: var(--text-soft);
+  margin-bottom: 8px;
+  color: var(--text-muted);
   font-size: var(--font-size-shell-label);
   font-weight: 500;
   letter-spacing: var(--letter-spacing-shell);
@@ -531,9 +600,9 @@
 }
 
 .tc-permission-btn {
-  min-height: 24px;
-  padding: 0 10px;
-  border: 1px solid transparent;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   background: var(--surface-alt-bg);
   color: var(--text-muted);
@@ -566,16 +635,19 @@
   padding-left: 12px;
   border-left: 1px solid var(--border-subtle);
   margin-left: 6px;
-  margin-top: 2px;
+  margin-top: 4px;
+  margin-bottom: 4px;
 }
 
 .tc-children-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 4px;
-  margin: 0 -4px;
-  border-radius: var(--radius-sm);
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  margin: 2px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted-bg);
   cursor: pointer;
   font-size: 12px;
   color: var(--text-soft);
@@ -599,6 +671,69 @@
 
 .tc-children-count {
   font-weight: 600;
+}
+
+/* ── present 交付文件卡 ── */
+
+.tc-present-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 18px;
+}
+
+.tc-present-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+  max-width: 560px;
+}
+
+.tc-present-thumb {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+
+.tc-present-thumb img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.tc-present-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.tc-present-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-present-desc {
+  opacity: 0.7;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.tc-present-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 /* ── 生图/改图结果预览 ── */
@@ -652,7 +787,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
+  padding: 10px 12px 2px;
 }
 
 .tc-capture {
@@ -667,12 +802,12 @@
   max-height: 200px;
   object-fit: contain;
   object-position: top left;
-  border: 1px solid var(--border-1, #262a31);
-  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   background: #fff;
 }
 
 .tc-capture-caption {
   font-size: 11px;
-  color: var(--text-2, #9aa3af);
+  color: var(--text-soft);
 }

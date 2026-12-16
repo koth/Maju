@@ -262,6 +262,7 @@ fn main() {
             commands::fs::fs_delete_file,
             commands::fs::fs_reveal,
             commands::fs::fs_path_exists,
+            commands::fs::asset_allow_image,
             commands::fs::fs_find_by_name,
             commands::fs::fs_mention_suggest,
             commands::fs::companion_stage_model,

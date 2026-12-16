@@ -116,6 +116,39 @@ pub async fn fs_path_exists(app: AppHandle, paths: Vec<String>) -> Result<Vec<bo
     .map_err(|e| format!("Path exists task failed: {e}"))?
 }
 
+/// Grant the asset protocol read access to a single local image so chat and
+/// `present` cards can render files outside the static scope. Only existing
+/// regular files with an image extension are allowed; directories are never
+/// widened. Returns whether the grant was applied.
+#[tauri::command]
+pub fn asset_allow_image(app: AppHandle, path: String) -> Result<bool, String> {
+    const IMAGE_EXTENSIONS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "svg", "ico",
+    ];
+    let Ok(canonical) = Path::new(&path).canonicalize() else {
+        return Ok(false);
+    };
+    if !canonical.is_file() {
+        return Ok(false);
+    }
+    let is_image = canonical
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+        .unwrap_or(false);
+    if !is_image {
+        return Ok(false);
+    }
+    let scope = app.asset_protocol_scope();
+    // Grant both spellings: canonicalize() yields `\\?\C:\...` on Windows,
+    // while the webview requests the plain path.
+    scope
+        .allow_file(Path::new(&path))
+        .map_err(|e| format!("Cannot allow image: {e}"))?;
+    let _ = scope.allow_file(&canonical);
+    Ok(true)
+}
+
 /// 将用户选择的 VRM 模型复制到受控资产目录（$HOME/.kodex/companion/），
 /// 返回可直接用于 asset 协议加载的绝对路径。
 /// 该目录已在 tauri.conf.json 的 assetProtocol.scope 白名单内，
