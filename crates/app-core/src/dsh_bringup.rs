@@ -19,8 +19,10 @@ use crate::AppPaths;
 use crate::settings::{build_dsh_settings_config, dsh_provider_keys, ensure_dsh_proxy_routing};
 use dsh_bridge::{
     DshChild, HarnessHost, HarnessHostRegistry, HarnessMcpServer, HarnessPatchConfig,
-    SpawnDshWebConfig, reap_orphaned_dsh_web, spawn_dsh_web, write_harness_patch, write_settings,
+    SpawnDshWebConfig, key_env_for_provider, reap_orphaned_dsh_web, render_llm_pi_ai_settings,
+    spawn_dsh_web, write_harness_patch, write_settings,
 };
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Process-wide bring-up singleton. Initialized once by the desktop shell so
@@ -74,11 +76,18 @@ pub struct DshBringup {
     /// supported (one spawned process); sessions that share its endpoint reuse
     /// it via the registry.
     managed: Mutex<Option<ManagedHost>>,
+    /// Serialize whole-section replacements so an older save cannot finish
+    /// after a newer one and overwrite it with its stale provider snapshot.
+    provider_sync: Mutex<()>,
 }
 
 struct ManagedHost {
     endpoint: String,
     host: Arc<HarnessHost>,
+    /// Credential refs captured in the launch environment. dsh treats these as
+    /// read-only, so live sync must not try to overwrite them through
+    /// `credentials.set`; providers added after launch use the writable store.
+    launch_credential_refs: HashSet<String>,
     /// Kodex-local MCP servers mounted on this host. Field is never read: it
     /// exists so the servers stop when the `dsh web` process they serve is
     /// torn down.
@@ -95,6 +104,7 @@ impl DshBringup {
             registry,
             runtime,
             managed: Mutex::new(None),
+            provider_sync: Mutex::new(()),
         }
     }
 
@@ -104,6 +114,99 @@ impl DshBringup {
 
     pub fn registry(&self) -> &Arc<HarnessHostRegistry> {
         &self.registry
+    }
+
+    /// Synchronize the latest BYOK routes into an already-running dsh host.
+    /// Returns `false` when no managed host is live; the next normal bring-up
+    /// will read the same saved catalog instead.
+    pub fn sync_provider_configuration(
+        &self,
+        paths: &AppPaths,
+        removed_provider: Option<&str>,
+    ) -> Result<bool, String> {
+        let _sync_guard = self
+            .provider_sync
+            .lock()
+            .map_err(|_| "dsh provider sync lock poisoned")?;
+        let (host, launch_credential_refs) = {
+            let managed = self
+                .managed
+                .lock()
+                .map_err(|_| "dsh bringup lock poisoned")?;
+            let Some(managed) = managed.as_ref() else {
+                return Ok(false);
+            };
+            if !self.registry.host_alive(&managed.endpoint) {
+                return Ok(false);
+            }
+            (managed.host.clone(), managed.launch_credential_refs.clone())
+        };
+
+        // Chat-completions routes point at this proxy, so its provider map must
+        // be updated before the new route becomes visible and selectable.
+        ensure_dsh_proxy_routing(paths);
+        let config = build_dsh_settings_config(paths).map_err(|e| e.to_string())?;
+        let section = render_llm_pi_ai_settings(&config);
+        let provider_keys = dsh_provider_keys(paths);
+        let removed_credential_ref = removed_provider.map(key_env_for_provider);
+        let client = host.client().clone();
+        let refresh_host = host.clone();
+        let (result_tx, result_rx) = std::sync::mpsc::channel();
+        let task = host.runtime().spawn(async move {
+            let result = async {
+                for (reference, secret) in provider_keys {
+                    // Launch-environment credentials are dsh's highest-priority,
+                    // read-only layer. Only providers introduced after launch
+                    // need (and are allowed) to use the writable local store.
+                    if launch_credential_refs.contains(&reference) {
+                        continue;
+                    }
+                    client
+                        .credentials_set(uuid::Uuid::new_v4().to_string(), &reference, &secret)
+                        .await
+                        .map_err(|error| {
+                            format!("failed to sync dsh credential {reference}: {error}")
+                        })?;
+                }
+                client
+                    .settings_replace(uuid::Uuid::new_v4().to_string(), "llm-pi-ai", section)
+                    .await
+                    .map_err(|error| format!("failed to sync dsh providers: {error}"))?;
+                if let Some(reference) = removed_credential_ref
+                    && !launch_credential_refs.contains(&reference)
+                {
+                    client
+                        .credentials_unset(uuid::Uuid::new_v4().to_string(), &reference)
+                        .await
+                        .map_err(|error| {
+                            format!("failed to remove dsh credential {reference}: {error}")
+                        })?;
+                }
+                // The bridge's model picker is a hydrated snapshot, not a live
+                // dsh UI store. Republish it after the volatile update settles.
+                refresh_host.refresh_config_controls().await;
+                Ok::<(), String>(())
+            }
+            .await;
+            let _ = result_tx.send(result);
+        });
+        // This method is also reached from an async Tauri command after a model
+        // URL sync. Waiting on a channel instead of Runtime::block_on avoids
+        // nesting runtimes; the RPCs themselves retain their bounded timeouts.
+        match result_rx.recv_timeout(std::time::Duration::from_secs(120)) {
+            Ok(result) => result?,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // Do not release provider_sync while the old task can still
+                // finish later and overwrite a newer whole-section snapshot.
+                task.abort();
+                return Err("dsh provider synchronization timed out".to_string());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                task.abort();
+                return Err("dsh provider sync task ended without a result".to_string());
+            }
+        }
+        Ok(true)
     }
 
     /// Return the managed harness host, reusing the same authenticated
@@ -207,6 +310,10 @@ impl DshBringup {
 
         // 2. Spawn `dsh web --port 0` and wait for the readiness line.
         let provider_keys = dsh_provider_keys(paths);
+        let launch_credential_refs = provider_keys
+            .iter()
+            .map(|(reference, _)| reference.clone())
+            .collect();
         let spawn_config = SpawnDshWebConfig {
             dsh_home: home,
             codex_home: paths.root().display().to_string(),
@@ -242,6 +349,7 @@ impl DshBringup {
             .map_err(|_| "dsh bringup lock poisoned")? = Some(ManagedHost {
             endpoint: endpoint.clone(),
             host,
+            launch_credential_refs,
             _exposed_mcp: exposed_mcp,
         });
         Ok(endpoint)

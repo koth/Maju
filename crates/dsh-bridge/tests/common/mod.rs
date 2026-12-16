@@ -152,6 +152,9 @@ pub struct MockHarnessConfig {
     /// Projection values returned by `session/page` under its top-level
     /// `projections.values` object (dsh supplies `modelSelection` here).
     pub history_projections: Option<Value>,
+    /// Optional live model-catalog replacement. Tests update this before a
+    /// provider-settings refresh to model dsh's volatile route registration.
+    pub model_catalog: Option<Value>,
     /// Wire name the mock's `commands/execute` descriptor declares for the
     /// attachment parameter. dsh ≤ 0.1.4 declares `images`, dsh ≥ 0.1.5
     /// declares `submittedAttachments` (the rename that broke `/compact`);
@@ -193,6 +196,8 @@ struct MockState {
     /// `commands/execute` args objects received, in order (including rejected
     /// attempts, so tests can observe the attachment-field fallback).
     pub commands_execute_args: Vec<Value>,
+    /// Live settings/credential controller args, keyed by HTTP endpoint.
+    pub settings_control_args: Vec<(String, Value)>,
     /// Pending question frames keyed by envelope rpcId (the questions the host
     /// is waiting on). Populated when a `question/requested` frame is sent.
     pub pending_questions: std::collections::HashMap<String, Vec<Value>>,
@@ -325,6 +330,10 @@ impl MockHarness {
         self.state.lock().unwrap().commands_execute_args.clone()
     }
 
+    pub fn settings_control_args(&self) -> Vec<(String, Value)> {
+        self.state.lock().unwrap().settings_control_args.clone()
+    }
+
     pub fn mux_connection_count(&self) -> usize {
         self.mux_conns.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -336,6 +345,11 @@ impl MockHarness {
         if let Some(rx) = guard.as_mut() {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await;
         }
+    }
+
+    /// Replace the catalog returned by subsequent `session/modelCatalog` calls.
+    pub fn set_model_catalog(&self, catalog: Value) {
+        self.config.lock().unwrap().model_catalog = Some(catalog);
     }
 
     /// Replace the connection script (e.g. a reconnection script with a
@@ -752,6 +766,18 @@ async fn handle_connection(
                         .unwrap_or(Value::Null),
                 );
             }
+            if matches!(
+                method_name.as_str(),
+                "settings/replace" | "credentials/set" | "credentials/unset"
+            ) {
+                state.lock().unwrap().settings_control_args.push((
+                    method_name.clone(),
+                    parsed
+                        .pointer("/payload/args")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                ));
+            }
             if method_name == "session/page" {
                 let payload = parsed
                     .pointer("/payload/args/request")
@@ -767,6 +793,9 @@ async fn handle_connection(
             let descriptor_wires: Option<&[&str]> = match method_name.as_str() {
                 "session/cancel" | "session/fork" => Some(&["request"]),
                 "agentPresets/select" => Some(&["agentId", "agentPreset"]),
+                "settings/replace" => Some(&["ns", "section"]),
+                "credentials/set" => Some(&["ref", "value"]),
+                "credentials/unset" => Some(&["ref"]),
                 _ => None,
             };
             if let Some(expected) = descriptor_wires {
@@ -920,21 +949,28 @@ async fn handle_connection(
                     }
                     response
                 }
-                "session/modelCatalog" => serde_json::json!({
-                    "default": { "provider": "deepseek", "model": "deepseek-v4-pro" },
-                    "routableProviders": ["deepseek"],
-                    "groups": [
-                        {
-                            "id": "deepseek",
-                            "name": "DeepSeek",
-                            "models": [
-                                { "id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro" },
-                                { "id": "deepseek-v4-flash", "name": "DeepSeek V4 Flash" }
-                            ]
-                        }
-                    ],
-                    "failures": [],
-                }),
+                "session/modelCatalog" => config
+                    .lock()
+                    .unwrap()
+                    .model_catalog
+                    .clone()
+                    .unwrap_or_else(|| {
+                        serde_json::json!({
+                            "default": { "provider": "deepseek", "model": "deepseek-v4-pro" },
+                            "routableProviders": ["deepseek"],
+                            "groups": [
+                                {
+                                    "id": "deepseek",
+                                    "name": "DeepSeek",
+                                    "models": [
+                                        { "id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro" },
+                                        { "id": "deepseek-v4-flash", "name": "DeepSeek V4 Flash" }
+                                    ]
+                                }
+                            ],
+                            "failures": [],
+                        })
+                    }),
                 "session/selectModel" => serde_json::json!({
                     "selected": { "provider": "deepseek", "model": "deepseek-v4-pro" }
                 }),
@@ -1014,6 +1050,13 @@ async fn handle_connection(
                         }
                     })
                 }
+                "settings/replace" => serde_json::json!({
+                    "ns": parsed.pointer("/payload/args/ns").cloned().unwrap_or(Value::Null),
+                    "applies": "live"
+                }),
+                // Credential writes return void; the response below deliberately
+                // omits `value` just like dsh's z.void() descriptor.
+                "credentials/set" | "credentials/unset" => Value::Null,
                 "agentPresets/select" => {
                     let preset = parsed
                         .pointer("/payload/args/agentPreset")
@@ -1042,10 +1085,18 @@ async fn handle_connection(
                 }
                 _ => serde_json::json!({}),
             };
+            let result = if matches!(
+                method_name.as_str(),
+                "credentials/set" | "credentials/unset"
+            ) {
+                serde_json::json!({ "ok": true })
+            } else {
+                serde_json::json!({ "ok": true, "value": value })
+            };
             let response = serde_json::json!({
                 "type": "server-response",
                 "rpcId": rpc_id,
-                "result": { "ok": true, "value": value }
+                "result": result
             });
             let body = serde_json::to_vec(&response).unwrap();
             write_response(&mut stream, 200, "application/json", &body).await;
@@ -1389,6 +1440,7 @@ pub fn default_config() -> MockHarnessConfig {
         ready_frame_item_envelope: None,
         require_auth: false,
         history_projections: None,
+        model_catalog: None,
         // Current dsh descriptor; set `"images"` to emulate dsh ≤ 0.1.4.
         command_attachment_field: "submittedAttachments".to_string(),
         commands_execute_error: None,

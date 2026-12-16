@@ -101,6 +101,15 @@ pub fn run_harness_session(
         permission_broker.clone(),
     ));
     sink.set_session_id(session_id.clone());
+    // Seed the launch selection before the first projection arrives. Otherwise
+    // a provider-settings refresh in this narrow window would render the
+    // deployment default even though the session was created for another model.
+    if let Some((model, provider)) = decode_model_value(&config.model, None)
+        && !provider.is_empty()
+        && !model.is_empty()
+    {
+        sink.set_model_selection(provider, model);
+    }
     // Shared "a prompt turn is in flight" flag. The session thread sets it when
     // a queued prompt is accepted and checks it before queueing the next one;
     // the sink clears it when the turn's `TurnFinished`/`Interrupted` is
@@ -133,6 +142,10 @@ pub fn run_harness_session(
         {
             restored_model_selection = selection;
         }
+    }
+
+    if let Some((provider, model)) = &restored_model_selection {
+        sink.set_model_selection(provider.clone(), model.clone());
     }
 
     // dsh 0.1.2 delivers session content events (assistant chunks, tool
@@ -193,6 +206,7 @@ pub fn run_harness_session(
         })
         .map(|p| p.to_string());
     if let Some(preset) = &session_preset {
+        sink.set_agent_preset(preset.clone());
         let _ = tx_events.send(ClientEvent::SessionConfigValueChanged {
             control_id: "agent_preset".to_string(),
             value_id: preset.clone(),
@@ -524,16 +538,18 @@ pub fn run_harness_session(
                 let events = match result {
                     Ok(_) => {
                         // Re-publish the model selector so the dropdown reflects
-                        // the new selection. Pass `session_preset` so the Mode
-                        // control preserves the session's actual preset instead
-                        // of resetting to the deployment default.
+                        // the new selection. Pass both the session's preset and
+                        // its durable model so neither control resets to the
+                        // deployment default.
+                        let selection = (payload.provider.clone(), payload.model.clone());
+                        sink.set_model_selection(selection.0.clone(), selection.1.clone());
                         let mut refreshed = Vec::new();
                         emit_model_control_into(
                             &client,
                             &host,
                             &session_id,
                             session_preset.as_deref(),
-                            None,
+                            Some(&selection),
                             &mut refreshed,
                         );
                         refreshed
@@ -846,13 +862,15 @@ pub fn run_harness_session(
                         // SetModel reply) preserve it instead of resetting
                         // the Mode control to the deployment default.
                         session_preset = Some(value.agent_preset.clone());
+                        sink.set_agent_preset(value.agent_preset.clone());
+                        let restored = sink.model_selection();
                         let mut refreshed = Vec::new();
                         emit_model_control_into(
                             &client,
                             &host,
                             &session_id,
                             Some(value.agent_preset.as_str()),
-                            None,
+                            restored.as_ref(),
                             &mut refreshed,
                         );
                         refreshed
@@ -1007,6 +1025,11 @@ async fn replay_history(
         .as_ref()
         .and_then(|projections| projections.get("values"))
     {
+        if let Some(entries) = values.as_object() {
+            for (key, value) in entries {
+                sink.record_projection(key, value);
+            }
+        }
         for event in crate::mapping::map_projection_values(values) {
             sink.send(event);
         }
@@ -1359,6 +1382,13 @@ fn preset_control_from_list(
         .runtime()
         .block_on(client.agent_preset_list(Uuid::new_v4().to_string()))
         .ok()?;
+    preset_control_from_value(&value, current_preset)
+}
+
+pub(crate) fn preset_control_from_value(
+    value: &crate::rpc_types::AgentPresetListValue,
+    current_preset: Option<&str>,
+) -> Option<workspace_model::SessionConfigControl> {
     if value.presets.is_empty() {
         return None;
     }
@@ -1412,7 +1442,7 @@ fn preset_label(p: &crate::rpc_types::AgentPresetEntry) -> String {
 }
 
 /// Translate the dsh `session.models` response into a Model `SessionConfigControl`.
-fn model_control_from_models(
+pub(crate) fn model_control_from_models(
     value: &serde_json::Value,
     restored_model: Option<&(String, String)>,
 ) -> Option<workspace_model::SessionConfigControl> {
@@ -1652,6 +1682,11 @@ async fn run_session_follow(
                     if let Some(projections) = &projections
                         && let Some(values) = projections.get("values")
                     {
+                        if let Some(entries) = values.as_object() {
+                            for (key, value) in entries {
+                                sink.record_projection(key, value);
+                            }
+                        }
                         for event in crate::mapping::map_projection_values(values) {
                             sink.send(event);
                         }

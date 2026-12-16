@@ -134,6 +134,15 @@ fn read_existing(path: &Path) -> anyhow::Result<Value> {
 }
 
 /// Build the `llm-pi-ai` section value from the provider routes.
+/// Render the live `llm-pi-ai` settings section for `settings.replace`.
+///
+/// The same renderer backs both the boot-time YAML document and the runtime
+/// sync, so a provider saved while dsh is running has exactly the shape it
+/// would have after a restart.
+pub fn render_llm_pi_ai_settings(config: &DshSettingsConfig) -> Value {
+    build_llm_section(&config.providers)
+}
+
 fn build_llm_section(providers: &[DshProviderRoute]) -> Value {
     let mut routes = serde_json::Map::new();
     for route in providers {

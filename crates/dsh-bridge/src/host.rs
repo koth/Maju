@@ -21,7 +21,7 @@ use tokio::sync::Notify;
 use crate::approval::PendingApprovals;
 use crate::frame::{ControlFrame, HostFrame, MuxFrame};
 use crate::mojibake::{StreamRepairer, StreamTextKind};
-use crate::rpc_types::{AnswerProtocol, RpcId, ServerRequest, SessionId};
+use crate::rpc_types::{AnswerProtocol, RpcId, ServerRequest, SessionId, SessionModelsPayload};
 use crate::transport::{HttpClient, SseStream};
 
 /// Bound on the re-baseline fan-out (`session.history` calls) after a stream drop.
@@ -116,6 +116,11 @@ pub struct SessionSink {
     question_order: Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// The dsh session id, set once `session.create` returns.
     session_id: Mutex<Option<SessionId>>,
+    /// Last durable provider/model selection, retained so a live catalog
+    /// refresh does not reset the picker to the deployment default.
+    model_selection: Mutex<Option<(String, String)>>,
+    /// The session's fixed dsh preset, likewise preserved across config reloads.
+    agent_preset: Mutex<Option<String>>,
     /// Command ids of tracked `compact` command runs, recorded when the
     /// `command/run` session event names the compact command so the paired
     /// `command/done` outcome can be mapped to the compaction notice. Capped:
@@ -174,6 +179,8 @@ impl SessionSink {
             waterfall_event_ids: Mutex::new(Vec::new()),
             question_order: Mutex::new(std::collections::HashMap::new()),
             session_id: Mutex::new(None),
+            model_selection: Mutex::new(None),
+            agent_preset: Mutex::new(None),
             compact_commands: Mutex::new(std::collections::VecDeque::new()),
             removed: AtomicBool::new(false),
             inflight: Mutex::new(None),
@@ -302,6 +309,67 @@ impl SessionSink {
 
     pub fn session_id(&self) -> Option<SessionId> {
         self.session_id.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_model_selection(&self, provider: String, model: String) {
+        if provider.trim().is_empty() || model.trim().is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.model_selection.lock() {
+            *guard = Some((provider, model));
+        }
+    }
+
+    pub fn model_selection(&self) -> Option<(String, String)> {
+        self.model_selection
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    pub fn set_agent_preset(&self, preset: String) {
+        if preset.trim().is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.agent_preset.lock() {
+            *guard = Some(preset);
+        }
+    }
+
+    pub fn agent_preset(&self) -> Option<String> {
+        self.agent_preset
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    /// Retain the picker selections carried by dsh's projection stream. These
+    /// are needed when provider settings change and the catalog is republished.
+    pub fn record_projection(&self, key: &str, value: &Value) {
+        match key {
+            "agentPreset" => {
+                if let Some(preset) = value.as_str() {
+                    self.set_agent_preset(preset.to_string());
+                }
+            }
+            "modelSelection" => {
+                let active = value
+                    .get("next")
+                    .filter(|candidate| candidate.is_object())
+                    .or_else(|| {
+                        value
+                            .get("lastUsed")
+                            .filter(|candidate| candidate.is_object())
+                    })
+                    .unwrap_or(value);
+                let provider = active.get("provider").and_then(Value::as_str);
+                let model = active.get("model").and_then(Value::as_str);
+                if let (Some(provider), Some(model)) = (provider, model) {
+                    self.set_model_selection(provider.to_string(), model.to_string());
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Track a `compact` command run by its `command/run` command id, so the
@@ -676,6 +744,73 @@ impl HarnessHost {
         &self.runtime
     }
 
+    /// Re-fetch the live provider catalog and republish every open session's
+    /// controls after Kodex replaces `llm-pi-ai` settings. Each sink supplies
+    /// its own durable model/preset so the refresh cannot switch the session to
+    /// the deployment default.
+    pub async fn refresh_config_controls(&self) {
+        let sessions = self.router.live_sessions();
+        if sessions.is_empty() {
+            return;
+        }
+        let models = match self
+            .client
+            .session_models(
+                uuid::Uuid::new_v4().to_string(),
+                &SessionModelsPayload { args: None },
+            )
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(
+                    target: "dsh-bridge::host",
+                    %error,
+                    "provider catalog refresh failed after settings update"
+                );
+                return;
+            }
+        };
+        let presets = match self
+            .client
+            .agent_preset_list(uuid::Uuid::new_v4().to_string())
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                // Do not publish a model-only state: SessionConfigUpdated is a
+                // full control snapshot and would otherwise erase Mode.
+                tracing::warn!(
+                    target: "dsh-bridge::host",
+                    %error,
+                    "preset refresh failed after provider settings update"
+                );
+                return;
+            }
+        };
+        for (_session_id, sink) in sessions {
+            let restored_model = sink.model_selection();
+            let current_preset = sink.agent_preset();
+            let mut controls = Vec::new();
+            if let Some(control) =
+                crate::session::model_control_from_models(&models, restored_model.as_ref())
+            {
+                controls.push(control);
+            }
+            if let Some(control) =
+                crate::session::preset_control_from_value(&presets, current_preset.as_deref())
+            {
+                controls.push(control);
+            }
+            sink.send(ClientEvent::SessionConfigUpdated {
+                state: workspace_model::SessionConfigState {
+                    hydrated: true,
+                    controls,
+                },
+            });
+        }
+    }
+
     /// Attach a Kodex-spawned child so it is killed on last-drop.
     pub fn attach_child(&self, child: crate::process::DshChild) {
         self.spawned.store(true, Ordering::Release);
@@ -877,6 +1012,11 @@ impl HarnessHost {
                     let Some(sink) = self.router.get(session_id) else {
                         continue;
                     };
+                    if let Some(entries) = values.as_object() {
+                        for (key, value) in entries {
+                            sink.record_projection(key, value);
+                        }
+                    }
                     for event in crate::mapping::map_projection_values(values) {
                         sink.send(event);
                     }
@@ -1103,6 +1243,16 @@ impl HarnessHost {
     }
 
     fn dispatch_mux_frame(&self, frame: MuxFrame, rpc_id: RpcId) {
+        if let MuxFrame::SessionProjection {
+            session_id,
+            key,
+            value,
+            ..
+        } = &frame
+            && let Some(sink) = self.router.get(session_id)
+        {
+            sink.record_projection(key, value);
+        }
         // Attach question rpcId: question/requested frames carry the batch's
         // stable rpcId on the ServerRequest envelope; record it on the sink so
         // the respond path can echo it.
@@ -1476,3 +1626,40 @@ impl HarnessHostRegistryHandle {
 // silence unused-import warnings for types referenced only in docs/comments
 #[allow(dead_code)]
 fn _unused(_: Value, _: RpcId) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sink_retains_model_and_preset_for_live_catalog_refreshes() {
+        let (tx, _rx) = mpsc::channel();
+        let sink = SessionSink::new(tx, PermissionBroker::default());
+        sink.record_projection(
+            "modelSelection",
+            &serde_json::json!({
+                "next": { "provider": "custom_lab", "model": "lab-model" }
+            }),
+        );
+        sink.record_projection("agentPreset", &serde_json::json!("minimal"));
+        assert_eq!(
+            sink.model_selection(),
+            Some(("custom_lab".to_string(), "lab-model".to_string()))
+        );
+        assert_eq!(sink.agent_preset(), Some("minimal".to_string()));
+
+        // A blank `next` on a resumed session must not erase the durable
+        // last-used route while its provider catalog is being refreshed.
+        sink.record_projection(
+            "modelSelection",
+            &serde_json::json!({
+                "next": null,
+                "lastUsed": { "provider": "deepseek", "model": "deepseek-chat" }
+            }),
+        );
+        assert_eq!(
+            sink.model_selection(),
+            Some(("deepseek".to_string(), "deepseek-chat".to_string()))
+        );
+    }
+}

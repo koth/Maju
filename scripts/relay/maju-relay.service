@@ -1,0 +1,52 @@
+[Unit]
+Description=Maju Relay Server (ACP WebSocket relay)
+Documentation=https://github.com/koth/Maju/blob/master/server/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=maju-relay
+Group=maju-relay
+
+# Environment file installed at /etc/maju-relay/env (see maju-relay.env).
+EnvironmentFile=/etc/maju-relay/env
+
+# Binary deployed by scripts/deploy-relay.sh under /opt/maju-relay.
+ExecStart=/opt/maju-relay/bin/maju-relay-server
+
+# Run from the data dir so the relative default DB path would also work,
+# though the env file pins an absolute path for clarity.
+WorkingDirectory=/var/lib/maju-relay
+
+# Hardening: the relay only needs loopback sockets + its DB dir.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/maju-relay
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+# Restart aggressively but back off so a config crash doesn't hammer the box.
+Restart=on-failure
+RestartSec=3
+StartLimitBurst=5
+StartLimitIntervalSec=60
+
+# Route stdout/stderr to the journal; `journalctl -u maju-relay -f` to tail.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=maju-relay
+
+[Install]
+WantedBy=multi-user.target

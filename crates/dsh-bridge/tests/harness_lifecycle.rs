@@ -134,6 +134,130 @@ async fn lifecycle_hydrate_and_set_model() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn provider_settings_refresh_adds_routes_without_resetting_session_controls() {
+    let mock = MockHarness::start(default_config()).await;
+    let registry = Arc::new(HarnessHostRegistry::new());
+    let (tx, rx) = mpsc::channel::<ClientEvent>();
+    let (command_tx, command_rx) = mpsc::channel();
+    let config = config_for(mock.endpoint());
+    let worker_registry = registry.clone();
+    let worker = thread::spawn(move || {
+        dsh_bridge::run_harness_session(
+            worker_registry,
+            config,
+            tx,
+            command_rx,
+            PermissionBroker::default(),
+            ShutdownSignal::default(),
+        )
+    });
+
+    let start = std::time::Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(ClientEvent::SessionConfigUpdated { state }) if state.hydrated => break,
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("initial config hydration channel disconnected")
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "config never hydrated"
+        );
+    }
+
+    let (model_reply_tx, model_reply_rx) = mpsc::channel();
+    command_tx
+        .send(RuntimeCommand::SetModel {
+            model_id: "kodex-provider/deepseek/deepseek-v4-flash".into(),
+            provider: Some("deepseek".into()),
+            reply_tx: model_reply_tx,
+        })
+        .unwrap();
+    model_reply_rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("SetModel reply timed out")
+        .expect("SetModel failed");
+    let (mode_reply_tx, mode_reply_rx) = mpsc::channel();
+    command_tx
+        .send(RuntimeCommand::SetMode {
+            mode_id: "standard".into(),
+            reply_tx: mode_reply_tx,
+        })
+        .unwrap();
+    mode_reply_rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("SetMode reply timed out")
+        .expect("SetMode failed");
+
+    // This is the new catalog produced by dsh's volatile llm-pi-ai update.
+    mock.set_model_catalog(serde_json::json!({
+        "default": { "provider": "deepseek", "model": "deepseek-v4-pro" },
+        "groups": [
+            {
+                "id": "deepseek",
+                "name": "DeepSeek",
+                "models": [
+                    { "id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro" },
+                    { "id": "deepseek-v4-flash", "name": "DeepSeek V4 Flash" }
+                ]
+            },
+            {
+                "id": "custom_lab",
+                "name": "Lab Provider",
+                "models": [{ "id": "lab-model", "name": "Lab Model" }]
+            }
+        ]
+    }));
+    let host = registry.acquire(mock.endpoint()).unwrap();
+    host.refresh_config_controls().await;
+
+    let refresh_start = std::time::Instant::now();
+    let refreshed = loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(ClientEvent::SessionConfigUpdated { state }) if state.hydrated => break state,
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("refreshed config channel disconnected")
+            }
+        }
+        assert!(
+            refresh_start.elapsed() < Duration::from_secs(5),
+            "refreshed config was not delivered"
+        );
+    };
+    let model = refreshed
+        .controls
+        .iter()
+        .find(|control| control.id == "model")
+        .expect("model control survives provider refresh");
+    assert_eq!(
+        model.current_value_id, "kodex-provider/deepseek/deepseek-v4-flash",
+        "catalog refresh must not reset the session to the catalog default"
+    );
+    assert!(model.choices.iter().any(|choice| {
+        choice.id == "kodex-provider/custom_lab/lab-model"
+            && choice.provider_label.as_deref() == Some("Lab Provider")
+    }));
+    let mode = refreshed
+        .controls
+        .iter()
+        .find(|control| control.id == "mode")
+        .expect("Mode control survives provider refresh");
+    assert_eq!(
+        mode.current_value_id, "standard",
+        "catalog refresh must preserve a non-default session preset"
+    );
+
+    let _ = command_tx.send(RuntimeCommand::Shutdown);
+    let _ = worker.join();
+    registry.shutdown_all();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn set_mode_on_started_session_reports_notice_not_interrupt() {
     // A session that has already started a turn cannot switch preset: dsh
     // answers `agent-preset-locked`. The bridge must surface that as a system

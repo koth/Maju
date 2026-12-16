@@ -516,6 +516,51 @@ impl HttpClient {
         self.call("agentPreset.select", rpc_id, payload).await
     }
 
+    /// Replace one live settings namespace. `llm-pi-ai.providers` is volatile
+    /// in dsh, so replacing it re-registers provider routes without restarting
+    /// the shared `dsh web` process.
+    pub async fn settings_replace(
+        &self,
+        rpc_id: RpcId,
+        namespace: &str,
+        section: Value,
+    ) -> anyhow::Result<Value> {
+        self.call(
+            "settings.replace",
+            rpc_id,
+            &serde_json::json!({ "ns": namespace, "section": section }),
+        )
+        .await
+    }
+
+    /// Store a provider credential that was not supplied through dsh's
+    /// read-only launch environment. The value is write-only on the wire.
+    pub async fn credentials_set(
+        &self,
+        rpc_id: RpcId,
+        reference: &str,
+        value: &str,
+    ) -> anyhow::Result<()> {
+        self.call(
+            "credentials.set",
+            rpc_id,
+            &serde_json::json!({ "ref": reference, "value": value }),
+        )
+        .await
+    }
+
+    /// Remove a writable provider credential after its route is removed.
+    /// Launch-environment credentials remain read-only and are filtered by the
+    /// caller before reaching this method.
+    pub async fn credentials_unset(&self, rpc_id: RpcId, reference: &str) -> anyhow::Result<()> {
+        self.call(
+            "credentials.unset",
+            rpc_id,
+            &serde_json::json!({ "ref": reference }),
+        )
+        .await
+    }
+
     /// Execute one slash-command line against a session's agent via the
     /// typert Remote gateway (`POST /api/commands/execute`).
     ///
@@ -806,6 +851,9 @@ fn remote_endpoint(method: &str) -> anyhow::Result<&'static str> {
         "session.list" => Ok("session/list"),
         "agentPreset.list" => Ok("agentPresets/list"),
         "agentPreset.select" => Ok("agentPresets/select"),
+        "settings.replace" => Ok("settings/replace"),
+        "credentials.set" => Ok("credentials/set"),
+        "credentials.unset" => Ok("credentials/unset"),
         "commands/execute" => Ok("commands/execute"),
         _ => Err(anyhow!("unsupported dsh remote endpoint: {method}")),
     }
@@ -1279,6 +1327,66 @@ mod tests {
     /// the gateway answered `missing "request"` — `session/cancel` never
     /// reached the host, so the turn kept streaming and the button looked dead
     /// (the RPC error was invisible: `cancel_prompt` is fire-and-forget).
+    #[test]
+    fn remote_payload_live_provider_settings_matches_dsh_descriptors() {
+        assert_eq!(
+            remote_endpoint("settings.replace").unwrap(),
+            "settings/replace"
+        );
+        assert_eq!(
+            remote_endpoint("credentials.set").unwrap(),
+            "credentials/set"
+        );
+        assert_eq!(
+            remote_endpoint("credentials.unset").unwrap(),
+            "credentials/unset"
+        );
+
+        let wire = remote_payload(
+            "settings/replace",
+            serde_json::json!({
+                "ns": "llm-pi-ai",
+                "section": { "providers": { "custom_lab": {
+                    "apiKeyEnv": "KODEX_DSH_CUSTOM_LAB_KEY",
+                    "api": "openai-completions",
+                    "baseURL": "https://api.lab.test/v1",
+                    "models": []
+                } } }
+            }),
+        );
+        assert_eq!(wire["args"]["ns"], "llm-pi-ai");
+        assert_eq!(
+            wire["args"]["section"]["providers"]["custom_lab"]["apiKeyEnv"],
+            "KODEX_DSH_CUSTOM_LAB_KEY"
+        );
+        assert!(
+            wire["args"].get("expectedRevision").is_none(),
+            "an unconditional replace must omit expectedRevision, not send null"
+        );
+        assert!(wire["args"].get("args").is_none());
+
+        let wire = remote_payload(
+            "credentials/set",
+            serde_json::json!({ "ref": "KODEX_DSH_CUSTOM_LAB_KEY", "value": "test-secret" }),
+        );
+        assert_eq!(wire["args"]["ref"], "KODEX_DSH_CUSTOM_LAB_KEY");
+        assert_eq!(wire["args"]["value"], "test-secret");
+        assert_eq!(wire.as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn credentials_void_result_deserializes_without_a_value() {
+        let result: RpcResult<()> = serde_json::from_value(serde_json::json!({ "ok": true }))
+            .expect("dsh credentials.set void result");
+        assert!(matches!(
+            result,
+            RpcResult::Ok {
+                ok: true,
+                value: ()
+            }
+        ));
+    }
+
     #[test]
     fn remote_payload_session_cancel_nests_under_request() {
         let payload = SessionCancelPayload {

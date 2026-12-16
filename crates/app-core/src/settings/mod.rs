@@ -1646,6 +1646,22 @@ pub fn dsh_provider_keys(paths: &AppPaths) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Apply provider edits to a live dsh host when one exists. Persistence has
+/// already succeeded at this point, so an older/unreachable host degrades to
+/// the previous next-restart behavior instead of turning a saved edit into a
+/// settings-command failure.
+fn sync_running_dsh_provider_configuration(paths: &AppPaths, removed_provider: Option<&str>) {
+    if let Err(error) =
+        crate::dsh_bringup::dsh_bringup().sync_provider_configuration(paths, removed_provider)
+    {
+        tracing::warn!(
+            target: "app-core::settings",
+            %error,
+            "provider saved, but live dsh synchronization failed; restart applies it"
+        );
+    }
+}
+
 /// Map one Kodex BYOK source provider to a dsh `llm-pi-ai` route. Returns
 /// `None` when the provider has no configured key or lacks a resolvable
 /// base URL.
@@ -1654,14 +1670,17 @@ fn dsh_provider_route(paths: &AppPaths, provider: &str) -> Option<DshProviderRou
         return None;
     }
 
-    let (base_url, api) =
+    let (base_url, api, display_name) =
         if let Some(definition) = profile_definition(AgentProviderFamily::Codex, provider) {
             (
                 dsh_upstream_base_url(definition.base_url?),
                 dsh_api_for_proxy_kind(definition.proxy_kind),
+                None,
             )
         } else {
-            // Custom provider: base_url/protocol come from the saved catalog entry.
+            // Custom provider: base_url/protocol and the user-facing label come
+            // from the saved catalog entry, rather than exposing custom_* as the
+            // dsh picker label.
             let entry = custom_provider_entries(paths)
                 .into_iter()
                 .find(|(id, _)| id == provider)?
@@ -1669,6 +1688,10 @@ fn dsh_provider_route(paths: &AppPaths, provider: &str) -> Option<DshProviderRou
             (
                 dsh_upstream_base_url(entry.base_url.as_deref()?),
                 dsh_api_for_protocol(entry.protocol),
+                entry.label.and_then(|label| {
+                    let label = label.trim().to_string();
+                    (!label.is_empty()).then_some(label)
+                }),
             )
         };
 
@@ -1723,7 +1746,7 @@ fn dsh_provider_route(paths: &AppPaths, provider: &str) -> Option<DshProviderRou
         api,
         base_url,
         models,
-        display_name: None,
+        display_name,
     })
 }
 
@@ -2247,6 +2270,7 @@ pub fn remove_custom_provider(paths: &AppPaths, provider: &str) -> Result<AgentS
     clear_codex_provider_config(paths, &provider)?;
     refresh_codex_model_catalog_after_provider_models_change(paths)?;
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
+    sync_running_dsh_provider_configuration(paths, Some(provider.as_str()));
     Ok(settings_snapshot(paths))
 }
 pub fn clear_provider_configuration(
@@ -2277,6 +2301,7 @@ pub fn clear_provider_configuration(
     clear_codex_provider_config(paths, &provider)?;
     refresh_codex_model_catalog_after_provider_models_change(paths)?;
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
+    sync_running_dsh_provider_configuration(paths, Some(provider.as_str()));
     Ok(settings_snapshot(paths))
 }
 pub fn save_custom_provider(
@@ -2344,6 +2369,7 @@ pub fn save_custom_provider(
     }
     refresh_codex_model_catalog_after_provider_models_change(paths)?;
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
+    sync_running_dsh_provider_configuration(paths, None);
     Ok(settings_snapshot(paths))
 }
 
@@ -2395,6 +2421,7 @@ pub fn save_provider_models_with_model_list_url(
     // saved catalog so the kimi output_config.effort injection and any other
     // effort-driven proxying pick up the new value immediately.
     sync_codex_api_proxy_model_provider_map_for_paths(paths);
+    sync_running_dsh_provider_configuration(paths, None);
     Ok(settings_snapshot(paths))
 }
 
@@ -2461,6 +2488,7 @@ pub fn reset_provider_models(paths: &AppPaths, provider: &str) -> Result<AgentSe
     catalog.version = PROVIDER_MODELS_VERSION;
     save_provider_models_catalog(paths, &catalog)?;
     refresh_codex_model_catalog_after_provider_models_change(paths)?;
+    sync_running_dsh_provider_configuration(paths, None);
     Ok(settings_snapshot(paths))
 }
 

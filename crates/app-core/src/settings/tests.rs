@@ -2881,6 +2881,62 @@ fn build_dsh_settings_config_maps_configured_byok_providers_to_dsh_routes() {
 }
 
 #[test]
+fn build_dsh_settings_config_includes_custom_provider_label_and_models() {
+    let dir = tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path().join(".kodex"));
+    let snapshot = save_custom_provider(
+        &paths,
+        CustomProviderInput {
+            provider_id: None,
+            label: "Lab Provider".to_string(),
+            endpoint: "https://api.lab.test/v1/chat/completions".to_string(),
+            protocol: CustomProviderProtocol::ChatCompletions,
+            api_key: "lab-secret".to_string(),
+            model_list_url: None,
+            port: None,
+        },
+    )
+    .unwrap();
+    let provider = snapshot
+        .codex_acp
+        .profiles
+        .iter()
+        .find(|profile| profile.custom && profile.label == "Lab Provider")
+        .unwrap()
+        .id
+        .clone();
+    save_provider_models(
+        &paths,
+        &provider,
+        vec![workspace_model::ModelAttributesInput::from_slug(
+            "lab-model",
+        )],
+    )
+    .unwrap();
+
+    let config = build_dsh_settings_config(&paths).unwrap();
+    let route = config
+        .providers
+        .iter()
+        .find(|route| route.id == provider)
+        .expect("custom provider route is exported to dsh");
+    assert_eq!(route.display_name.as_deref(), Some("Lab Provider"));
+    assert_eq!(route.api, "openai-completions");
+    assert!(
+        route.base_url.ends_with(&format!("/providers/{provider}")),
+        "custom chat route must use its pinned proxy upstream: {}",
+        route.base_url
+    );
+    assert_eq!(route.models.len(), 1);
+    assert_eq!(route.models[0].id, "lab-model");
+    assert!(
+        dsh_provider_keys(&paths)
+            .iter()
+            .any(|(reference, secret)| reference == &route.api_key_env && secret == "lab-secret")
+    );
+}
+
+#[test]
 fn build_dsh_settings_config_marks_timiai_route_as_chat_completions() {
     // Regression: timiai's `proxy_kind` is `Responses`, but that only names the
     // local codex_api_proxy entry point — dsh has no proxy in its path and

@@ -43,7 +43,7 @@ pub use session::run_harness_session;
 pub use settings_gen::{
     DshDefaultModel, DshModelEntry, DshProviderRoute, DshSettingsConfig, HarnessMcpServer,
     HarnessPatchConfig, key_env_for_provider, patch_path_for_root, render_harness_patch,
-    settings_path_for_root, write_harness_patch, write_settings,
+    render_llm_pi_ai_settings, settings_path_for_root, write_harness_patch, write_settings,
 };
 pub use transport::HttpClient;
 
